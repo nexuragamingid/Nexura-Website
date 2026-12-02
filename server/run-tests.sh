@@ -49,6 +49,11 @@ start_server "$GATEWAY_VARS"
 npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
 node test/duitku.test.mjs "$BASE" "$MOCK" $DCODE $DKEY
 
+# A production Worker with no gateway keys and the practice setting wrongly left on.
+start_server 'ENVIRONMENT="production"
+DEMO_PAYMENTS="yes"'
+node test/production.test.mjs "$BASE"
+
 if [ "${1:-}" = "pages" ]; then
   # Practice payments on, as on a developer's computer, so the flow can be paid through.
   start_server 'DEMO_PAYMENTS="yes"'

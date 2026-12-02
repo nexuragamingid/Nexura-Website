@@ -1,6 +1,8 @@
-# This file describes the STAGING site: a practice copy with its own database, where payments
-# can be simulated. The real shop will be a separate environment added below when it launches,
-# and it will not have the two [vars] lines.
+# Two sites are described here, from the same code:
+#   STAGING (the top of this file): a practice copy with its own database, where payments are
+#     simulated or go through Duitku's sandbox.   Deployed with:  npx wrangler deploy
+#   PRODUCTION ([env.production], at the foot): the real shop on nexuragear.com, with its own
+#     database and the live gateway.   Deployed with:  NEXURA_ENV=production npx wrangler deploy --env production
 name = "nexura-staging"
 main = "src/index.js"
 compatibility_date = "2025-09-01"
@@ -30,3 +32,29 @@ DUITKU_ENV = "sandbox"  # staging pays through Duitku's sandbox, never the live 
 binding = "DB"
 database_name = "nexura-staging"
 database_id = "a1baed26-cf26-4da5-b8a1-f3aa548c525a"
+
+
+# ------------------------------------------------------------------------------------------
+# PRODUCTION: the real shop. Nothing above carries over into its settings or database: an
+# environment gets only the vars and bindings written under it.
+# ------------------------------------------------------------------------------------------
+[env.production]
+name = "nexura"
+workers_dev = false      # reachable on its own domain only, not on a workers.dev address
+preview_urls = false
+routes = [{ pattern = "nexuragear.com", custom_domain = true }]
+
+[env.production.vars]
+ENVIRONMENT = "production"
+DUITKU_ENV = "production"   # the live gateway. No DEMO_PAYMENTS here: nothing is simulated.
+# Secrets to set on this Worker in the Cloudflare dashboard before it takes an order:
+# DUITKU_MERCHANT_CODE and DUITKU_API_KEY of the LIVE Duitku project (not the sandbox one).
+# Until both are set the shop refuses to create orders.
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "nexura-production"
+database_id = "7fdf162d-8ee5-4b79-b7e3-4d35494f60da"
+
+[env.production.triggers]
+crons = ["*/5 * * * *"]

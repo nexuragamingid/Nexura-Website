@@ -499,6 +499,9 @@ async function createOrder(ctx) {
   // With the gateway connected, the payment is made there first: no QR, no order. (Should the
   // order then fail to save, the QR is never shown to anyone and simply runs out.)
   let pay = null;
+  // The real shop never makes an order it cannot take payment for (elsewhere, without a
+  // gateway, the payment page shows a placeholder QR for practice).
+  if (ctx.env.ENVIRONMENT === 'production' && !duitku.configured(ctx.env)) throw new HttpError(503, 'payment_unavailable');
   if (duitku.configured(ctx.env)) {
     pay = await duitku.createQris(ctx.env, {
       orderId: id, amount: t.total, minutes: shop.cfg.qrisMinutes, name: addr.name, phone: addr.phone,
@@ -643,8 +646,9 @@ async function checkOrder(ctx, id) {
 /* Practice payments, for clicking the flow through before the gateway is connected. They need
    the DEMO_PAYMENTS setting AND an address that is not the shop's: a developer's own computer,
    or the staging copy on its workers.dev address (which must also call itself staging). The
-   real shop has neither setting and lives on its own domain, so there this answers 404. */
-const demoPayments = (ctx) => ctx.env.DEMO_PAYMENTS === 'yes' && (
+   real shop has neither setting and lives on its own domain, so there this answers 404; and a
+   Worker that calls itself production never simulates, whatever else is set. */
+const demoPayments = (ctx) => ctx.env.ENVIRONMENT !== 'production' && ctx.env.DEMO_PAYMENTS === 'yes' && (
   ['localhost', '127.0.0.1'].includes(ctx.url.hostname)
   || (ctx.env.ENVIRONMENT === 'staging' && ctx.url.hostname.endsWith('.workers.dev')));
 async function demoPay(ctx) {
