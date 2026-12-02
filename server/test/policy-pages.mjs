@@ -53,13 +53,15 @@ const privacy = await page.$eval('main', (n) => n.textContent.replace(/\s+/g, ' 
 check('Kebijakan Privasi states what the site does: hashed passwords, QRIS through Duitku, Cloudflare, both cookies', ['hash', 'Duitku', 'QRIS', 'Cloudflare', 'nx_session', 'nx_guest'].every((w) => privacy.includes(w)));
 
 console.log('Footer links');
-const want = POLICIES.map(([path]) => `${BASE}/${path}`);
+// ...and, beside them, the two help pages, which nothing else on the site linked to.
+const HELP = [['faq/', 'FrequentlyAskedQuestions'], ['hubungi-kami/', 'HubungiKami']];
+const want = [...POLICIES, ...HELP].map(([path]) => `${BASE}/${path}`);
 for (const path of PAGES) {
   const html = await (await fetch(`${BASE}/${path}`)).text();
   const nav = (html.match(/<nav class="footer__legal"[\s\S]*?<\/nav>/) || [''])[0];
   const links = [...nav.matchAll(/href="([^"]+)"/g)].map((m) => new URL(m[1], `${BASE}/${path}`).href);
   const statuses = await Promise.all(links.map(async (u) => (await fetch(u)).status));
-  check(`/${path}: the footer links to the three pages, and each opens`, links.join() === want.join() && statuses.every((s) => s === 200), `${links.join()} ${statuses.join()}`);
+  check(`/${path}: the footer links to the three policy pages, FAQ and Hubungi Kami, and each opens`, links.join() === want.join() && statuses.every((s) => s === 200), `${links.join()} ${statuses.join()}`);
 }
 await page.goto(`${BASE}/`, { waitUntil: 'networkidle0' });
 for (const [path, title] of POLICIES) {
@@ -67,6 +69,13 @@ for (const [path, title] of POLICIES) {
   check(`a click on "${title}" in the footer opens it`, page.url() === `${BASE}/${path}` && (await page.$eval('main h1', (n) => n.textContent.replace(/\s+/g, ''))) === squash(title), page.url());
   await page.goBack({ waitUntil: 'load' });
 }
+for (const [path, h1] of HELP) {
+  await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), page.$eval(`.footer__legal a[href$="${path}"]`, (a) => a.click())]);
+  check(`a click on "${path}" in the footer opens it`, page.url() === `${BASE}/${path}` && (await page.$eval('main h1', (n) => n.textContent.replace(/\s+/g, ''))) === h1, `${page.url()} ${await page.$eval('main h1', (n) => n.textContent.replace(/\s+/g, ''))}`);
+  await page.goBack({ waitUntil: 'load' });
+}
+const legal = await page.evaluate(() => { const nav = document.querySelector('.footer__legal'); const tops = [...nav.querySelectorAll('a')].map((a) => getComputedStyle(a).color + getComputedStyle(a).fontSize); return { same: new Set(tops).size === 1, n: tops.length, over: document.documentElement.scrollWidth > innerWidth }; });
+check('the two new links look like the policy links beside them, and the footer still fits a phone', legal.same && legal.n === 5 && !legal.over, JSON.stringify(legal));
 await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
 await page.goto(`${BASE}/faq/`, { waitUntil: 'networkidle0' });
 await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));

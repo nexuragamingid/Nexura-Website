@@ -4,7 +4,7 @@
 import puppeteer from 'puppeteer-core';
 const [BASE] = process.argv.slice(2);
 const PAGES = ['/', '/produk/', '/produk/detail/?id=iceglow', '/produk/detail/?id=hydrogel-matte', '/keranjang/', '/checkout/', '/pembayaran/', '/pembayaran/berhasil/',
-  '/masuk/', '/daftar/', '/akun/', '/faq/', '/hubungi-kami/', '/scan/', '/admin/', '/kebijakan-privasi/', '/syarat-ketentuan/', '/pengembalian/'];
+  '/masuk/', '/daftar/', '/akun/', '/faq/', '/hubungi-kami/', '/scan/', '/admin/', '/kebijakan-privasi/', '/syarat-ketentuan/', '/pengembalian/', '/halaman-yang-nggak-ada/'];
 let failed = 0;
 const check = (name, ok, detail = '') => { if (!ok) failed += 1; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${name} ${ok ? '' : detail}`); };
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--no-proxy-server'] });

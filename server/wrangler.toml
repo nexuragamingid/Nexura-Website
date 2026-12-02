@@ -15,6 +15,10 @@ command = "node scripts/build.mjs"
 [assets]
 directory = "./site"
 run_worker_first = ["/api/*"]
+# An address that is not a page gets the site's own not-found page (./site/404.html, copied
+# from 404.html at the top of the repository) with status 404, instead of falling through to
+# the Worker, whose answers are JSON. Addresses under /api/ still go to the Worker.
+not_found_handling = "404-page"
 
 # Every 5 minutes: unpaid orders past their window give their stock back; old sessions are cleared.
 [triggers]
