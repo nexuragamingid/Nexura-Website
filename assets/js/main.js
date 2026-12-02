@@ -225,9 +225,18 @@
   // The click-through prototype kept accounts (with password hashes) in this browser. Gone now.
   try { localStorage.removeItem('nexura-users-v1'); localStorage.removeItem('nexura-session-v1'); } catch { /* nothing to clear */ }
 
+  /* The server's clock. A payment's deadline is the server's, so the countdown is measured
+     against the server's time, not this device's (a phone set 20 minutes fast would otherwise
+     show a fresh order as run out). Every answer about an order carries the server's `now`;
+     the difference from this device's clock is kept for the next page view. */
+  const CLOCK_KEY = 'nexura-clock-v1';
+  let clockOffset = Number(storage.get(CLOCK_KEY)) || 0;
+  const serverNow = () => Date.now() + clockOffset;
+
   // { ok, status, data }. status 0: the server could not be reached.
   async function api(method, path, body) {
     try {
+      const sent = Date.now();
       const res = await fetch(API + path, {
         method, credentials: 'same-origin',
         headers: body ? { 'Content-Type': 'application/json' } : {},
@@ -235,6 +244,10 @@
       });
       let data = {};
       try { data = await res.json(); } catch { /* no body */ }
+      if (typeof data.now === 'number') {
+        clockOffset = Math.round(data.now - (sent + Date.now()) / 2); // the middle of the trip
+        storage.set(CLOCK_KEY, clockOffset);
+      }
       return { ok: res.ok, status: res.status, data };
     } catch { return { ok: false, status: 0, data: {} }; }
   }
@@ -1457,6 +1470,29 @@
     };
   })();
 
+  /* An order the server says is paid: this browser's copy is marked, it joins Pesanan Saya,
+     and its lines leave the cart (so checkout does not offer them a second time). */
+  function rememberPaid(order) {
+    storage.set(ORDER_KEY, order);
+    orderBook.add(order);
+    const bought = new Set(order.items.map((it) => cart.keyOf(it)));
+    cart.set(cart.list().filter((it) => !bought.has(cart.keyOf(it))));
+  }
+  /* On every page: when this browser holds an order it believes unpaid, the server is asked
+     once. The payment can be reported after the payment page was closed, or after the QR ran
+     out; without this the cart would keep what was bought. Answers the server's order (or
+     null: none held, already paid here, long run out, or the server could not say). */
+  const heldOrder = (async () => {
+    const held = storage.get(ORDER_KEY);
+    if (!held || !held.id || held.paid || !(held.expires > serverNow() - 24 * 60 * 60 * 1000)) return null;
+    const res = await api('GET', `orders/${encodeURIComponent(held.id)}`);
+    if (!res.ok) return null;
+    const now = res.data.order;
+    // another tab may have moved on to a newer order meanwhile: that one is left alone
+    if ((now.status === 'paid' || now.status === 'shipped') && storage.get(ORDER_KEY)?.id === now.id) rememberPaid(localOrder(now));
+    return now;
+  })();
+
   /* ------------------------------------------------------------------
      Cart page (/keranjang/)
      The cart's items, laid out in full: every line with its variant, phone model,
@@ -2201,17 +2237,28 @@
     // "Bayar Sekarang" on an order in Pesanan Saya comes here with ?id=: that order is fetched
     // and the page opened again on it.
     const wantId = new URLSearchParams(location.search).get('id');
-    if (wantId && storage.get(ORDER_KEY)?.id !== wantId) {
+    const held = storage.get(ORDER_KEY);
+    // The order asked for is not the one this browser holds (which may be an older, paid one):
+    // nothing is drawn and nothing redirects until the server has answered for the id asked.
+    const fetching = !!wantId && held?.id !== wantId;
+    if (fetching) {
       api('GET', `orders/${encodeURIComponent(wantId)}`).then((res) => {
-        if (res.ok) storage.set(ORDER_KEY, localOrder(res.data.order));
-        location.replace(PAY_PAGE);
+        if (res.ok) { storage.set(ORDER_KEY, localOrder(res.data.order)); location.replace(PAY_PAGE); return; }
+        // No such order for this buyer (or the server could not be reached): say so, show no other order.
+        const gone = res.status === 404;
+        $('[data-pay-missing-title]', payPage).textContent = gone ? 'Pesanan nggak ketemu' : 'Belum bisa buka pesanan';
+        $('[data-pay-missing-text]', payPage).textContent = gone
+          ? 'Nomor pesanan ini nggak ada di akun atau perangkat ini. Cek lagi di Pesanan Saya, ya.'
+          : 'Lagi nggak bisa nyambung ke server. Coba muat ulang halaman ini sebentar lagi, ya.';
+        $('[data-pay-missing]', payPage).hidden = false;
+        document.title = `${gone ? 'Pesanan nggak ketemu' : 'Pembayaran'} — Nexura | #GearYourAura`;
       });
     }
-    const order = storage.get(ORDER_KEY);
+    const order = fetching ? null : held;
     const ready = order && order.pay === 'qris' && order.items?.length;
     if (ready && order.paid) location.replace(PAID_PAGE);
     $('[data-pay-filled]', payPage).hidden = !ready;
-    $('[data-pay-empty]', payPage).hidden = !!ready;
+    $('[data-pay-empty]', payPage).hidden = fetching || !!ready;
 
     if (ready) {
       const t = order.totals;
@@ -2266,12 +2313,13 @@
         if (fields['59']) $('[data-pay-merchant]', payPage).textContent = fields['59'];
       }
 
-      /* Time left. Counted from the saved deadline, so a reload doesn't restart it. */
+      /* Time left. Counted from the saved deadline, so a reload doesn't restart it, and against
+         the server's clock (serverNow), which is the one the deadline was set by. */
       const dueFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
       let warned = false;
       let timer;
       function tick() {
-        const left = Math.max(0, order.expires - Date.now());
+        const left = Math.max(0, order.expires - serverNow());
         const s = Math.ceil(left / 1000);
         clock.textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
         timerBox.classList.toggle('is-low', s > 0 && s <= 60);
@@ -2280,9 +2328,10 @@
       }
       function start() {
         warned = false;
-        const expired = order.expires <= Date.now();
+        const expired = order.expires <= serverNow();
         $('[data-pay-timer-label]', payPage).textContent = 'Bayar dalam';
-        $('[data-pay-due]', payPage).textContent = `Sebelum ${dueFmt.format(order.expires)}`;
+        // the deadline as this device's own clock will show it
+        $('[data-pay-due]', payPage).textContent = `Sebelum ${dueFmt.format(order.expires - clockOffset)}`;
         timerBox.classList.remove('is-over');
         sheet.classList.remove('is-expired');
         $('[data-pay-expired]', payPage).hidden = true;
@@ -2300,7 +2349,7 @@
         timerBox.classList.remove('is-low');
         timerBox.classList.add('is-over');
         $('[data-pay-timer-label]', payPage).textContent = 'Waktu bayar habis';
-        $('[data-pay-due]', payPage).textContent = 'QR ini udah nggak bisa dipakai. Buat QR baru buat lanjut bayar.';
+        $('[data-pay-due]', payPage).textContent = 'QR ini udah nggak bisa dipakai. Buat QR baru buat lanjut bayar. Udah telanjur bayar? Tunggu sebentar, halaman ini lanjut sendiri.';
         sheet.classList.add('is-expired');
         $('[data-pay-expired]', payPage).hidden = false;
         saveBtn.hidden = true;
@@ -2319,10 +2368,7 @@
         clearInterval(poll);
         order.paid = at || Date.now();
         order.status = 'paid';
-        storage.set(ORDER_KEY, order);
-        orderBook.add(order);
-        const bought = new Set(order.items.map((it) => cart.keyOf(it)));
-        cart.set(cart.list().filter((it) => !bought.has(cart.keyOf(it))));
+        rememberPaid(order);
         location.replace(PAID_PAGE);
       }
 
@@ -2335,10 +2381,21 @@
       const settle = (now) => {
         if (!now) return false;
         if (now.status === 'paid' || now.status === 'shipped') { markPaid(now.paid); return true; }
-        if (now.status === 'expired' && !sheet.classList.contains('is-expired')) { order.expires = Math.min(order.expires, Date.now()); storage.set(ORDER_KEY, order); expire(); }
+        const over = sheet.classList.contains('is-expired');
+        if (now.status === 'expired' && !over) { order.expires = Math.min(order.expires, serverNow()); storage.set(ORDER_KEY, order); expire(); }
+        // The server still takes payment for it (this page had counted it out too early): the clock runs again.
+        if (now.status === 'pending' && over) { order.expires = now.expires; storage.set(ORDER_KEY, order); start(); }
         return false;
       };
-      const poll = setInterval(async () => { if (!document.hidden && !sheet.classList.contains('is-expired')) settle(await ask()); }, 5000);
+      /* Every 5 seconds while the QR can be paid. Once it has run out the asking goes on, every
+         15 seconds: the server accepts a payment that arrives late, and settles ones the gateway
+         reports afterwards, so this page must still be able to move on to Pembayaran Berhasil. */
+      let beat = 0;
+      const poll = setInterval(async () => {
+        beat += 1;
+        if (document.hidden || (sheet.classList.contains('is-expired') && beat % 3)) return;
+        settle(await ask());
+      }, 5000);
       checkBtn.addEventListener('click', async () => {
         checkBtn.disabled = true;
         checkBtn.setAttribute('aria-busy', 'true');
@@ -2384,30 +2441,42 @@
       $('[data-pay-minutes]', payPage).textContent = minutes;
 
       start();
+      // What this browser kept may be old (the page reloaded, or opened again later): the order's
+      // state is the server's, asked once as the page opens (see heldOrder).
+      heldOrder.then((now) => { if (now && now.id === order.id) settle(now); });
       // A tab left in the background gets its interval slowed; catch up as soon as it is back.
-      document.addEventListener('visibilitychange', () => { if (!document.hidden && !sheet.classList.contains('is-expired')) tick(); });
+      document.addEventListener('visibilitychange', async () => {
+        if (document.hidden) return;
+        if (!sheet.classList.contains('is-expired')) tick();
+        settle(await ask());
+      });
     }
   }
 
   /* ------------------------------------------------------------------
      Payment success page (/pembayaran/berhasil/)
-     After Cek Status finds the order paid. Shows what was paid, when, and where it ships;
+     After the payment page finds the order paid. Shows what was paid, when, and where it ships;
      anything other than a paid order shows the empty state.
      ------------------------------------------------------------------ */
   const paidPage = $('[data-paid-page]');
   if (paidPage) {
-    const order = storage.get(ORDER_KEY);
-    const ok = !!order?.paid;
-    $('[data-paid-filled]', paidPage).hidden = !ok;
-    $('[data-paid-empty]', paidPage).hidden = ok;
-    if (ok) {
+    const show = (order, waiting) => {
+      const ok = !!order?.paid;
+      $('[data-paid-filled]', paidPage).hidden = !ok;
+      $('[data-paid-empty]', paidPage).hidden = ok || waiting;
+      if (!ok) return;
       const timeFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
       $('[data-paid-total]', paidPage).textContent = rupiah(order.totals.total);
       $('[data-paid-id]', paidPage).textContent = order.id;
       $('[data-paid-time]', paidPage).textContent = timeFmt.format(order.paid);
       $('[data-paid-ship]', paidPage).textContent = order.address.name;
       $('[data-paid-phone]', paidPage).textContent = order.address.phone;
-    }
+    };
+    // An order this browser still has down as unpaid may have been paid since (the gateway
+    // reported it late): the server is asked (heldOrder) before the page says there is nothing.
+    const held = storage.get(ORDER_KEY);
+    show(held, !!held && !held.paid);
+    if (held && !held.paid) heldOrder.then(() => show(storage.get(ORDER_KEY), false));
   }
 
   /* ------------------------------------------------------------------

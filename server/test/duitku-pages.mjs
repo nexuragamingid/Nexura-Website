@@ -1,5 +1,7 @@
 // The payment page with the gateway connected, in Chrome.   node test/duitku-pages.mjs <base> <mock base> <screenshot folder>
 import puppeteer from 'puppeteer-core';
+import { execSync } from 'node:child_process';
+const sql = (c) => execSync(`npx wrangler d1 execute nexura-staging --local --command "${c}"`, { cwd: new URL('..', import.meta.url), stdio: 'pipe', env: { ...process.env, CI: '1' } });
 const [BASE, MOCK, OUT] = process.argv.slice(2);
 let failed = 0;
 const check = (name, ok, detail = '') => { if (!ok) failed += 1; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${name} ${ok ? '' : detail}`); };
@@ -74,6 +76,17 @@ await new Promise((r) => setTimeout(r, 6500));
 check('paid but unreported: the page waits', !page.url().includes('/berhasil/'));
 await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0', timeout: 12000 }).catch(() => {}), page.$eval('[data-pay-check]', (b) => b.click())]);
 check('...until Cek Status asks the gateway', page.url().includes('/berhasil/'), page.url());
+
+// The QR runs out with the page open; the buyer's payment, made in its last seconds, is
+// reported by the gateway only afterwards.
+id = await buy('ungu');
+sql(`UPDATE orders SET expires_at = ${Date.now() - 30 * 1000} WHERE id = '${id}'`);
+await page.waitForFunction(() => document.querySelector('[data-pay-sheet]').classList.contains('is-expired'), { timeout: 12000 }).catch(() => {});
+check('the QR runs out: the page says so', await page.$eval('[data-pay-timer-label]', (n) => n.textContent) === 'Waktu bayar habis' && !(await page.$eval('[data-pay-renew]', (n) => n.hidden)));
+const late = await mock('/__pay', { merchantOrderId: id, callback: true });
+check('...the server takes the late payment', late.callback?.status === 200, JSON.stringify(late));
+await page.waitForFunction(() => location.pathname.includes('/berhasil/') && document.querySelector('[data-paid-id]')?.textContent.trim(), { timeout: 25000 }).catch(() => {});
+check('...and the run-out page, still asking, moves on to Pembayaran Berhasil', page.url().includes('/berhasil/') && (await page.$eval('[data-paid-id]', (n) => n.textContent.trim())) === id, page.url());
 
 await mock('/__mode', { down: true });
 await page.evaluate(() => localStorage.setItem('nexura-cart-v1', JSON.stringify([{ id: 'vortex', color: 'merah', qty: 1, checked: true, phone: '' }])));

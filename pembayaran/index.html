@@ -264,6 +264,14 @@
         </div>
       </div>
 
+      <!-- ?id= named an order this buyer does not have: said plainly, and no other order is shown. -->
+      <div class="catalog-empty" data-pay-missing hidden>
+        <svg class="icon catalog-empty__icon" aria-hidden="true"><use href="#i-wallet"/></svg>
+        <h2 class="catalog-empty__title" data-pay-missing-title>Pesanan nggak ketemu</h2>
+        <p class="catalog-empty__text" data-pay-missing-text>Nomor pesanan ini nggak ada di akun atau perangkat ini. Cek lagi di Pesanan Saya, ya.</p>
+        <a class="btn btn--primary" href="../akun/#pesanan">Lihat Pesanan Saya</a>
+      </div>
+
       <div class="catalog-empty" data-pay-empty hidden>
         <svg class="icon catalog-empty__icon" aria-hidden="true"><use href="#i-wallet"/></svg>
         <h2 class="catalog-empty__title">Belum ada tagihan</h2>
@@ -378,6 +386,6 @@
 
   <script src="../assets/js/vendor/qrcode-generator.js"></script>
   <script src="../assets/js/data.js?v=20261111120000"></script>
-  <script src="../assets/js/main.js?v=20261202201500"></script>
+  <script src="../assets/js/main.js?v=20261202210000"></script>
 </body>
 </html>

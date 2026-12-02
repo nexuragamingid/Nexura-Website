@@ -542,7 +542,7 @@ async function createOrder(ctx) {
     if (String(e.message).includes('CHECK')) throw new HttpError(409, 'out_of_stock');
     throw e;
   }
-  return json(ctx, 201, { order: await readOrder(ctx.db, id, holder) });
+  return json(ctx, 201, { order: await readOrder(ctx.db, id, holder), now: Date.now() });
 }
 
 // Always asked with the holder, so an order id alone opens nothing.
@@ -568,7 +568,8 @@ async function getOrder(ctx, id) {
   const holder = await holderOf(ctx);
   const order = holder && /^NXR-\d{6}-[0-9A-Z]{6}$/.test(id) ? await readOrder(ctx.db, id, holder) : null;
   if (!order) throw new HttpError(404, 'not_found'); // the same answer for "not yours" and "no such order"
-  return json(ctx, 200, { order });
+  // `now`: the server's clock, which the payment page counts the deadline against.
+  return json(ctx, 200, { order, now: Date.now() });
 }
 
 async function listOrders(ctx) {
@@ -668,7 +669,7 @@ async function checkOrder(ctx, id) {
     const asked = await duitku.status(ctx.env, id);
     if (asked.state === 'paid' && asked.amount === row.total) await settlePayment(ctx.db, id, asked.reference);
   }
-  return json(ctx, 200, { order: await readOrder(ctx.db, id, holder) });
+  return json(ctx, 200, { order: await readOrder(ctx.db, id, holder), now: Date.now() });
 }
 
 /* Practice payments, for clicking the flow through before the gateway is connected. They need
@@ -686,7 +687,7 @@ async function demoPay(ctx) {
   const order = holder && await readOrder(ctx.db, str(body.id), holder);
   if (!order) throw new HttpError(404, 'not_found');
   if (order.status !== 'pending' || await settlePayment(ctx.db, order.id, 'demo') !== 'paid') throw new HttpError(409, 'not_pending');
-  return json(ctx, 200, { order: await readOrder(ctx.db, order.id, holder) });
+  return json(ctx, 200, { order: await readOrder(ctx.db, order.id, holder), now: Date.now() });
 }
 
 /* ------------------------------ sensi ------------------------------ */
