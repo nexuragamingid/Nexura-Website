@@ -274,7 +274,10 @@ s { text-decoration-thickness: 1px; }
   padding-inline: calc(var(--gutter-wide) - 10px);
 }
 .nav__logo { justify-self: center; display: block; padding: var(--s-2) 0; }
-.nav__logo img { height: 24px; width: auto; }
+/* The logo keeps its 532:127 shape at every width: it is never squeezed to fit a column (the
+   global max-width: 100% on images did that between 768 and 899px, down to 21 x 32). */
+.nav__logo { flex: none; }
+.nav__logo img { height: 24px; width: auto; max-width: none; aspect-ratio: 532 / 127; }
 .nav__links { display: none; }
 .nav__actions { justify-self: end; display: flex; align-items: center; gap: 0; }
 /* Phones keep search + cart only; account lives in the drawer, where there is room to label it. */
@@ -373,6 +376,18 @@ html:has(.search-dialog[open]) { overflow: hidden; }
   .nav { grid-template-columns: auto auto 1fr; gap: var(--s-2); }
   .nav__logo { justify-self: start; }
   .nav__logo img { height: 26px; }
+}
+
+/* 768-899: the bar has no room for equal side columns around the links (the logo's column was
+   what gave way). The columns take their own widths, with the links between them, and the
+   bar's spacing tightens a step so logo, links and icons all fit at 768. */
+@media (min-width: 768px) and (max-width: 899px) {
+  .nav.nav { grid-template-columns: auto 1fr auto; gap: var(--s-2); padding-inline: var(--s-5); }
+  .nav .nav__logo img { height: 26px; }
+  .nav .nav__links { justify-self: center; }
+  .nav .nav__links > ul { gap: 0; }
+  .nav .nav__link { padding-inline: var(--s-2); }
+  .nav .nav__link::after { left: var(--s-2); right: var(--s-2); }
 }
 
 @media (min-width: 768px) {
@@ -526,16 +541,28 @@ html:has(.search-dialog[open]) { overflow: hidden; }
     --hb: min(calc(56.25 * var(--cqw)), calc(calc(100 * var(--svh)) - var(--header-h) - var(--bar-h, 0px)));
     --excess: max(0px, calc(56.25 * var(--cqw)) - (calc(100 * var(--svh)) - var(--header-h) - var(--bar-h, 0px)));
     --top-cut: calc(var(--cta-trim) * var(--excess));
+    /* the button's height (it grows with the art); also what keeps it above the fold below */
+    --cta-h: clamp(52px, calc(4.6 * var(--cqw)), 76px);
   }
   /* Slide 1's headline starts 134px (of 1080) down its art. The top gives up at most 94px of
      that, calc(4.9 * var(--cqw)), so the headline keeps some air above it on any window; a
      shorter window than that takes the rest off the product floor. */
   .hero__slide:first-child { --top-cut: min(var(--excess), calc(4.9 * var(--cqw))); }
+  /* IceGlow's button sits low on its art (72.6% down), so on a short window the fold cut
+     through it (1366 x 650: its foot 11px under the fold). The art gives up just enough of its
+     top to lift the button 16px clear of the fold, and no more than the empty band over
+     "Dapatkan" allows, calc(6 * var(--cqw)) of its 9.6; nothing moves while the button already
+     fits, so a window that shows the whole art is untouched. */
+  .hero__slide--iceglow {
+    --top-cut: min(var(--excess), calc(6 * var(--cqw)), max(0px, calc(var(--cta-y) + var(--cta-h) / 2 + 16px - var(--hb))));
+  }
   .hero__cta {
     display: inline-flex;
     left: calc(var(--zoom-x) + var(--zoom) * (var(--cta-x) - var(--zoom-x)));
-    top: calc(var(--hb) - var(--zoom) * (var(--hb) - (var(--cta-y) - var(--top-cut))));
-    --btn-h: clamp(52px, calc(4.6 * var(--cqw)), 76px); padding-inline: clamp(28px, calc(3.2 * var(--cqw)), 52px);
+    /* Where the art puts it, but never lower than 8px above the box's foot: on a window too
+       short for any trim to save it, the button stays whole and rides up over the art. */
+    top: min(calc(var(--hb) - var(--zoom) * (var(--hb) - (var(--cta-y) - var(--top-cut)))), calc(var(--hb) - var(--cta-h) / 2 - 8px));
+    --btn-h: var(--cta-h); padding-inline: clamp(28px, calc(3.2 * var(--cqw)), 52px);
     font-size: clamp(1.0625rem, calc(1.45 * var(--cqw)), 1.5rem);
   }
   /* The closing CTA's wide art: the button centred under "Dapatkan sensi pro player", in the
@@ -696,6 +723,8 @@ body.is-overlay-open .hero__dots button[aria-current="true"] .hero__dot-fill { a
   /* Slide 1 trims off the top first, but only as far as the room above its headline
      (--top-cut, set with the button's position); past that the products run off the art's foot. */
   .hero__slide:first-child .hero__media img { object-position: 50% calc(-1 * var(--top-cut)); }
+  /* IceGlow the same way: only as far as its button needs (--top-cut), else pinned to the top. */
+  .hero__slide--iceglow .hero__media img { object-position: 50% calc(-1 * var(--top-cut)); }
   .hero__media::after { display: none; }
   /* Copy column. --hero-left is the indent; --hero-copy-end is a hard right boundary the text
      can never cross. Slide 1's first feature callout starts about 45% across and slide 2's
@@ -3157,7 +3186,8 @@ body:has([data-pay-dock]) { padding-bottom: var(--dock-h, 0px); }
   .cart-pay__disc .icon { width: 14px; height: 14px; transition: transform var(--t-fast) ease-out; }
   .cart-pay__disc[aria-expanded="true"] .icon { transform: rotate(180deg); }
   .cart-pay .btn { width: auto; min-width: 120px; }
-  .cart-pay__hint { display: none; }
+  /* Why Buat Pesanan is off (nothing ticked): a line of its own across the foot of the bar. */
+  .cart-pay__hint { grid-column: 1 / -1; }
 
   /* Rincian promo: the first row of the bar, so opening it grows the bar upward. */
   .cart-promo {
@@ -3727,6 +3757,13 @@ body:has([data-pay-dock]) { padding-bottom: var(--dock-h, 0px); }
 .help-page__title {
   margin: 0 0 0 50%; translate: -50% 0; white-space: nowrap;
   font-size: min(clamp(1.5rem, .75rem + calc(3.1 * var(--vw)), 3rem), calc(6.9 * var(--vw)));
+}
+/* Phones: each word of the headline is an inline-block skewed upright (.section-title__w), and
+   the skewed box of the last word on the long line reaches past the screen's edge though its
+   letters do not, which let the page pan sideways. The head clips that invisible overhang. */
+@media (max-width: 599px) {
+  .help-page__head { overflow-x: hidden; }
+  @supports (overflow-x: clip) { .help-page__head { overflow-x: clip; } }
 }
 .help-page__lead { margin: var(--s-3) auto 0; max-width: 48ch; color: var(--mute); text-wrap: balance; }
 /* On Apa Kata Streamers' texture (.section--textured). It starts right under the navbar, whose

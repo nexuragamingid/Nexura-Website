@@ -2176,6 +2176,14 @@
     });
 
     /* Promo */
+    // On phones the pay bar is pinned over the foot of the screen, and the promo row sits just
+    // above it: what opens there (the field, then its message) is scrolled clear of the bar.
+    const clearOfBar = (el) => requestAnimationFrame(() => {
+      const bar = $('[data-pay-dock]', coPage);
+      const floor = getComputedStyle(bar).position === 'fixed' ? bar.getBoundingClientRect().top : window.innerHeight;
+      const under = el.getBoundingClientRect().bottom + 12 - floor;
+      if (under > 0) window.scrollBy({ top: under, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    });
     function renderPromo(msg, ok) {
       $('[data-co-promo-label]', coPage).textContent = prefs.promo
         ? `Promo ${prefs.promo.toUpperCase()} dipakai`
@@ -2184,12 +2192,13 @@
       promoMsg.hidden = !msg;
       promoMsg.classList.toggle('is-error', ok === false);
       promoMsg.innerHTML = msg || '';
+      if (msg) clearOfBar(promoMsg);
     }
     promoToggle.addEventListener('click', () => {
       const open = promoForm.hidden;
       promoForm.hidden = !open;
       promoToggle.setAttribute('aria-expanded', String(open));
-      if (open) promoInput.focus();
+      if (open) { promoInput.focus({ preventScroll: true }); clearOfBar(promoMsg.hidden ? promoForm : promoMsg); }
     });
     promoForm.addEventListener('submit', (e) => {
       e.preventDefault();
