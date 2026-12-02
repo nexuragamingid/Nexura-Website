@@ -247,6 +247,26 @@ check('...and stock never goes below zero', await qtyOf('reflex', 'hijau') === 0
 r = await budi('POST', '/api/orders', { ...cartOk, items: [{ id: 'reflex', variant: 'biru', qty: 2 }, { id: 'reflex', variant: 'biru', qty: 2 }] });
 check('splitting one variant over two lines does not get past the count', r.status === 409 && await qtyOf('reflex', 'biru') === 3, String(r.status));
 
+console.log('Stock edited from a table that may be old');
+await ani('PUT', '/api/admin/stock', { items: [{ product: 'iceglow', variant: 'pink', qty: 20 }, { product: 'iceglow', variant: 'hitam', qty: 20 }] });
+r = await ani('PUT', '/api/admin/stock', { items: [{ product: 'iceglow', variant: 'pink', qty: 21, was: 20 }] });
+check('a change that names the quantity the page showed is applied while that is still the stock', r.status === 200 && await qtyOf('iceglow', 'pink') === 21, String(r.status));
+r = await budi('POST', '/api/orders', { ...cartOk, items: [{ id: 'iceglow', variant: 'pink', qty: 3 }] }); // three sell meanwhile
+check('...three are sold meanwhile', r.status === 201 && await qtyOf('iceglow', 'pink') === 18);
+r = await ani('PUT', '/api/admin/stock', { items: [{ product: 'iceglow', variant: 'hitam', qty: 5, was: 20 }, { product: 'iceglow', variant: 'pink', qty: 22, was: 21 }] });
+check('a save typed against the old number is refused: "stock changed"', r.status === 409 && r.data.error === 'stock_changed', `${r.status} ${JSON.stringify(r.data)}`);
+check('...and writes nothing: the sold units stay sold, the other row in the same save is untouched', await qtyOf('iceglow', 'pink') === 18 && await qtyOf('iceglow', 'hitam') === 20, `${await qtyOf('iceglow', 'pink')}, ${await qtyOf('iceglow', 'hitam')}`);
+r = await ani('PUT', '/api/admin/stock', { items: [{ product: 'iceglow', variant: 'pink', qty: 19, was: 18 }] });
+check('...the same change against the fresh number goes through', r.status === 200 && await qtyOf('iceglow', 'pink') === 19);
+for (const [name, qty] of [['empty', ''], ['missing', undefined], ['null', null], ['text', 'dua puluh'], ['a number as text', '20'], ['a fraction', 1.5], ['more than 100000', 100001]]) {
+  r = await ani('PUT', '/api/admin/stock', { items: [{ product: 'iceglow', variant: 'pink', qty, was: 19 }] });
+  check(`refused, nothing saved: quantity ${name}`, r.status === 400 && await qtyOf('iceglow', 'pink') === 19, String(r.status));
+}
+r = await ani('PUT', '/api/admin/stock', { items: [{ product: 'iceglow', variant: 'pink', qty: 5, was: 'sembilan belas' }] });
+check('refused: a shown quantity that is not a number', r.status === 400 && await qtyOf('iceglow', 'pink') === 19, String(r.status));
+r = await ani('PUT', '/api/admin/stock', { items: [{ product: 'tidak-ada', variant: '', qty: 5, was: 5 }] });
+check('still refused: a row that does not exist', r.status === 400 && r.data.error === 'unknown_product', `${r.status} ${JSON.stringify(r.data)}`);
+
 console.log('Passwords');
 r = await ani('POST', '/api/me/password', { current: 'salah-banget', next: 'rahasia-ani-2' });
 check('wrong current password is refused', r.status === 401);

@@ -13,13 +13,13 @@
   const rupiah = (n) => 'Rp' + Number(n).toLocaleString('id-ID');
   const when = (ms) => new Date(ms).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const STATUS = { pending: 'Menunggu bayar', paid: 'Dibayar', shipped: 'Dikirim', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' };
-  const ERRORS = { wrong_email_or_password: 'Email atau password salah.', too_many_attempts: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.', not_paid: 'Pesanan ini belum dibayar.', invalid_field: 'Ada isian yang belum benar.' };
+  const ERRORS = { wrong_email_or_password: 'Email atau password salah.', too_many_attempts: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.', not_paid: 'Pesanan ini belum dibayar.', invalid_field: 'Ada isian yang belum benar.', stock_changed: 'Stok berubah sejak tabel ini dibuka (ada pesanan masuk), jadi belum ada yang disimpan. Tabel sudah dimuat ulang: cek angkanya, lalu isi dan simpan lagi.' };
 
   async function api(method, path, body) {
     const res = await fetch('../api' + path, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
     let data = {};
     try { data = await res.json(); } catch { /* empty */ }
-    if (!res.ok) { const e = new Error(ERRORS[data.error] || 'Gagal. Coba lagi.'); e.status = res.status; throw e; }
+    if (!res.ok) { const e = new Error(ERRORS[data.error] || 'Gagal. Coba lagi.'); e.status = res.status; e.code = data.error; throw e; }
     return data;
   }
 
@@ -111,6 +111,7 @@
     });
     row.dataset.product = s.product;
     row.dataset.variant = s.variant;
+    row.dataset.was = String(s.qty); // what this table shows, sent along with the new number
     return row;
   }
   function renderStock(stock) {
@@ -122,15 +123,31 @@
     try { renderStock((await api('GET', '/admin/stock')).stock); }
     catch (err) { if (err.status === 401 || err.status === 403) return start(); $('stock-msg').className = 'msg bad'; $('stock-msg').textContent = err.message; }
   }
+  /* Saving. An empty or non-numeric box is refused here (it used to be read as 0 and saved).
+     Each changed row goes with the quantity this table was showing; if an order changed the
+     stock meanwhile the server refuses the whole save, and the table is loaded again. */
+  const QTY = /^\d{1,6}$/;
   $('save-stock').addEventListener('click', async () => {
-    const items = [...document.querySelectorAll('#stock-rows tr.changed')].map((row) => ({ product: row.dataset.product, variant: row.dataset.variant, qty: Number(row.querySelector('input').value) }));
+    const changed = [...document.querySelectorAll('#stock-rows tr.changed')];
     const msg = $('stock-msg');
-    if (items.some((it) => !Number.isInteger(it.qty) || it.qty < 0)) { msg.className = 'msg bad'; msg.textContent = 'Jumlah harus angka bulat, minimal 0.'; return; }
+    const wrong = changed.filter((row) => { const v = row.querySelector('input').value.trim(); return !QTY.test(v) || Number(v) > 100000; });
+    for (const row of changed) row.querySelector('input').setAttribute('aria-invalid', String(wrong.includes(row)));
+    if (wrong.length) {
+      msg.className = 'msg bad';
+      msg.textContent = 'Jumlah harus diisi angka bulat, 0 sampai 100.000. Belum ada yang disimpan.';
+      wrong[0].querySelector('input').focus();
+      return;
+    }
+    const items = changed.map((row) => ({ product: row.dataset.product, variant: row.dataset.variant, qty: Number(row.querySelector('input').value.trim()), was: Number(row.dataset.was) }));
     try {
       renderStock((await api('PUT', '/admin/stock', { items })).stock);
       msg.className = 'msg ok';
       msg.textContent = 'Tersimpan.';
-    } catch (err) { msg.className = 'msg bad'; msg.textContent = err.message; }
+    } catch (err) {
+      if (err.code === 'stock_changed') await loadStock();
+      msg.className = 'msg bad';
+      msg.textContent = err.message;
+    }
   });
 
   /* Tabs */

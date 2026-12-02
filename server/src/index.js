@@ -827,17 +827,35 @@ async function adminStock(ctx) {
   return json(ctx, 200, { stock: results });
 }
 
+/* Stock typed in by the shop. Each row may say what the admin page was showing when the number
+   was typed (`was`); the change is then applied only if the stored quantity is still that. The
+   page's table can be minutes old, and orders take stock all the time: without the check,
+   "20 shown, 3 sold meanwhile, 21 typed" would put the 3 sold units back on the shelf. One
+   stale row refuses the whole save (409 stock_changed) and nothing is written. */
 async function adminSetStock(ctx) {
   await requireAdmin(ctx);
   const body = await readBody(ctx.request);
   if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 200) throw bad('invalid_field', { field: 'items' });
+  const whole = (n) => Number.isInteger(n) && n >= 0 && n <= 100000;
   const rows = body.items.map((it, i) => {
-    if (!it || typeof it.product !== 'string' || typeof it.variant !== 'string' || !Number.isInteger(it.qty) || it.qty < 0 || it.qty > 100000) throw bad('invalid_field', { field: `items.${i}` });
+    if (!it || typeof it.product !== 'string' || typeof it.variant !== 'string' || !whole(it.qty) || (it.was !== undefined && !whole(it.was))) throw bad('invalid_field', { field: `items.${i}` });
     return it;
   });
-  // Only rows that already exist change, so a typo can't invent a product.
-  const res = await ctx.db.batch(rows.map((it) => ctx.db.prepare('UPDATE stock SET qty = ? WHERE product_id = ? AND variant_id = ?').bind(it.qty, it.product, it.variant)));
-  const missing = res.findIndex((r) => !r.meta.changes);
+  // One transaction. First the guards: a row whose stored quantity is no longer what the page
+  // showed is pushed below zero, which the table's CHECK refuses, and that undoes everything.
+  // Then the changes. Only rows that already exist change, so a typo can't invent a product.
+  const guards = rows.filter((it) => it.was !== undefined).map((it) => ctx.db.prepare('UPDATE stock SET qty = -1 WHERE product_id = ? AND variant_id = ? AND qty <> ?').bind(it.product, it.variant, it.was));
+  let res;
+  try {
+    res = await ctx.db.batch([
+      ...guards,
+      ...rows.map((it) => ctx.db.prepare('UPDATE stock SET qty = ? WHERE product_id = ? AND variant_id = ?').bind(it.qty, it.product, it.variant)),
+    ]);
+  } catch (e) {
+    if (String(e.message).includes('CHECK')) throw new HttpError(409, 'stock_changed');
+    throw e;
+  }
+  const missing = res.slice(guards.length).findIndex((r) => !r.meta.changes);
   if (missing !== -1) throw bad('unknown_product', { item: missing });
   return adminStock(ctx);
 }
