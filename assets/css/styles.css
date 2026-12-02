@@ -2874,6 +2874,11 @@ body.is-overlay-open .marquee__row { animation-play-state: paused; }
   font-size: var(--fs-xs); color: var(--faint);
 }
 .footer__bottom::before { content: ""; position: absolute; top: 0; left: var(--footer-x); right: var(--footer-x); height: 1px; background: var(--line); }
+/* The policy pages, straight after the copyright line (not across at the right edge, where the
+   chat button floats); they wrap under it on a phone. */
+.footer__legal { display: flex; flex-wrap: wrap; gap: 0 var(--s-5); margin-right: auto; }
+.footer__legal a { display: inline-flex; align-items: center; min-height: 44px; color: var(--mute); transition: color var(--t-fast) ease-out; }
+.footer__legal a:hover { color: var(--text); }
 
 @media (min-width: 600px) {
   .footer { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -3720,6 +3725,18 @@ body:has([data-pay-dock]) { padding-bottom: var(--dock-h, 0px); }
 /* On Apa Kata Streamers' texture (.section--textured). It starts right under the navbar, whose
    own gradient rule already marks that edge, so only the bottom rule is drawn. */
 .help-page.section--textured { border-top-width: 0; }
+/* Policy pages (Kebijakan Privasi, Syarat & Ketentuan, Pengembalian): the FAQ's head over long
+   text at reading width. */
+.legal { display: grid; gap: var(--s-3); max-width: 68ch; margin-inline: auto; color: var(--text-soft); line-height: 1.7; }
+.legal h2 { margin-top: var(--s-5); font-size: var(--fs-h3); font-weight: 700; line-height: 1.3; color: var(--text); }
+.legal ul { display: grid; gap: var(--s-2); padding-left: 1.25em; list-style: disc; }
+.legal strong { color: var(--text); font-weight: 600; }
+.legal a { color: var(--lilac-300); text-decoration: underline; }
+.legal__meta { font-size: var(--fs-sm); color: var(--mute); }
+.legal__draft { padding: var(--s-3) var(--s-4); border: 1px solid var(--amber-400); border-radius: var(--r-sm); color: var(--amber-400); font-weight: 600; }
+/* A fact only the owner can supply: marked so it cannot be missed until it is filled in. */
+.legal__fill { padding: 0 .3em; border-radius: 4px; background: var(--amber-400); color: var(--on-amber); font-weight: 600; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
 .faq { border-top: 1px solid var(--line); }
 .faq__item { border-bottom: 1px solid var(--line); }
 .faq__item summary {
