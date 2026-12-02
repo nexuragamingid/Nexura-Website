@@ -2,24 +2,29 @@
 # Fresh local database, local server, full check run.
 #   ./run-tests.sh                  the API checks
 #   ./run-tests.sh pages <folder>   ...then the real pages in Chrome, screenshots into <folder>
+# PORT and MOCK_PORT choose the ports (default 8787 and 8799), so two checkouts can run at once;
+# only the server this script started is ever stopped.
 set -euo pipefail
 cd "$(dirname "$0")"
 export CI=1 WRANGLER_SEND_METRICS=false NO_PROXY=localhost,127.0.0.1
 PEPPER="dev-only-pepper-not-for-production"
-PORT=8787
+PORT=${PORT:-8787}
+SERVER_PID=""
 BASE="http://localhost:$PORT"
 
-stop_server() { pkill -f "wrangler dev" 2>/dev/null || true; pkill -f workerd 2>/dev/null || true; sleep 1; }
+stop_server() { # the server runs in its own process group (setsid), so its workerd goes with it
+  if [ -n "$SERVER_PID" ]; then kill -- -"$SERVER_PID" 2>/dev/null || true; SERVER_PID=""; sleep 1; fi
+}
 start_server() { # $1: extra lines for .dev.vars
   stop_server
   printf 'SENSI_PEPPER="%s"\n%s\n' "$PEPPER" "${1:-}" > .dev.vars
-  npx wrangler dev --local --port $PORT >> out/dev.log 2>&1 &
+  setsid npx wrangler dev --local --port $PORT --inspector-port $((PORT + 1000)) >> out/dev.log 2>&1 &
+  SERVER_PID=$!
   for _ in $(seq 1 40); do curl -s -o /dev/null --noproxy '*' "$BASE/api/me" && return; sleep 1; done
   echo "server did not start"; exit 1
 }
 trap stop_server EXIT
 
-stop_server
 rm -rf .wrangler out && mkdir -p out
 SENSI_PEPPER=$PEPPER node scripts/gen-codes.mjs test01 jeje 5 > /dev/null
 SENSI_PEPPER=$PEPPER node scripts/shared-code.mjs NEXURA-SENSI-2026 "Kemasan 2026" > out/shared.sql
@@ -31,7 +36,7 @@ for f in out/test01-jeje.sql out/shared.sql; do npx wrangler d1 execute nexura-s
 node test/api.test.mjs "$BASE" "$(sed -n 2p out/test01-jeje.csv)" "$(sed -n 3p out/test01-jeje.csv)" NEXURA-SENSI-2026
 
 # The payment gateway, against a stand-in Duitku (test/mock-duitku.mjs) with made-up keys.
-MOCK_PORT=8799; MOCK="http://localhost:$MOCK_PORT"; DCODE="DTEST"; DKEY="kunci-tes-bukan-asli"
+MOCK_PORT=${MOCK_PORT:-8799}; MOCK="http://localhost:$MOCK_PORT"; DCODE="DTEST"; DKEY="kunci-tes-bukan-asli"
 node test/mock-duitku.mjs $MOCK_PORT $DCODE $DKEY "$BASE" >> out/mock.log 2>&1 &
 MOCK_PID=$!
 trap 'kill $MOCK_PID 2>/dev/null || true; stop_server' EXIT
