@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:opsz,wght@14..32,400..800&display=swap">
-  <link rel="stylesheet" href="../assets/css/styles.css?v=20261202220000">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=20261202230000">
 </head>
 <body>
   <!-- Icon sprite. Every UI icon is Lucide v1 (ISC licence), the set shadcn/ui ships with; paths
@@ -215,34 +215,27 @@
 
     <!-- ============ RESET DIALOG ============ -->
     <dialog class="co-dialog auth-reset" aria-labelledby="reset-title" aria-describedby="reset-lead" data-reset-dialog>
-      <form class="co-dialog__form" novalidate data-reset-form>
+      <!-- Nothing is emailed yet, so nothing here pretends to: the dialog says a reset cannot be
+           done from the site and points to customer service (main.js fills the link). -->
+      <div class="co-dialog__form">
         <div class="co-dialog__head">
           <div class="auth-reset__heading">
-            <h2 class="co-dialog__title" id="reset-title">Reset Password</h2>
-            <p class="auth-reset__lead" id="reset-lead" data-reset-ask>Masukkan emailmu dan kami akan mengirim kode verifikasi.</p>
+            <h2 class="co-dialog__title" id="reset-title">Lupa Password</h2>
+            <p class="auth-reset__lead" id="reset-lead">Reset password dari website belum tersedia.</p>
           </div>
           <button class="icon-btn icon-btn--round" type="button" aria-label="Tutup" data-reset-close>
             <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
           </button>
         </div>
-        <div class="co-dialog__body" data-reset-ask>
-          <div class="pdp-field">
-            <div class="co-float">
-              <input class="pdp-input" id="reset-email" name="email" type="email" placeholder=" " inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" aria-describedby="reset-email-hint">
-              <label class="co-float__label" for="reset-email">Email</label>
-            </div>
-            <p class="pdp-hint" id="reset-email-hint"></p>
-          </div>
-        </div>
-        <div class="co-dialog__body auth-reset__sent" role="status" data-reset-sent hidden>
-          <svg class="icon auth-reset__icon" aria-hidden="true"><use href="#i-mail"/></svg>
-          <p>Kalau <strong data-reset-to></strong> terdaftar di Nexura, kode verifikasinya udah kami kirim ke sana. Cek inbox atau folder spam, ya.</p>
+        <div class="co-dialog__body auth-reset__sent">
+          <svg class="icon auth-reset__icon" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+          <p>Untuk sekarang, hubungi CS kami dan sebutkan email akunmu. Nanti kami bantu dari sana, ya.</p>
         </div>
         <div class="co-dialog__foot auth-reset__foot">
-          <button class="btn btn--primary btn--lg btn--block" type="submit" data-reset-ask><span data-btn-label>Kirim Kode Verifikasi</span></button>
-          <button class="btn btn--primary btn--lg btn--block" type="button" data-reset-close data-reset-done data-reset-sent hidden>Oke</button>
+          <a class="btn btn--primary btn--lg btn--block" href="../hubungi-kami/" target="_blank" rel="noopener" data-cs-link="Halo Nexura, saya lupa password akun saya dan mau minta bantuan reset.">Hubungi CS</a>
+          <button class="link-btn acc-pw__back" type="button" data-reset-close>Tutup</button>
         </div>
-      </form>
+      </div>
     </dialog>
   </main>
 
@@ -350,6 +343,6 @@
   <div class="sr-only" aria-live="polite" data-live></div>
 
   <script src="../assets/js/data.js?v=20261111120000"></script>
-  <script src="../assets/js/main.js?v=20261202220000"></script>
+  <script src="../assets/js/main.js?v=20261202230000"></script>
 </body>
 </html>

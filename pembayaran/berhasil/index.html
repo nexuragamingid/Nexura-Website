@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:opsz,wght@14..32,400..800&display=swap">
-  <link rel="stylesheet" href="../../assets/css/styles.css?v=20261202220000">
+  <link rel="stylesheet" href="../../assets/css/styles.css?v=20261202230000">
 </head>
 <body>
   <!-- Icon sprite. Every UI icon is Lucide v1 (ISC licence), the set shadcn/ui ships with; paths
@@ -187,10 +187,16 @@
           <div><dt>Metode</dt><dd>QRIS</dd></div>
           <div><dt>Dikirim ke</dt><dd data-paid-ship></dd></div>
         </dl>
-        <!-- TODO: send the WhatsApp updates (PRD 16) once the backend exists. -->
-        <p class="paid-card__note">
-          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-whatsapp"/></svg>
-          <span>Update via WhatsApp ke <strong data-paid-phone></strong>.</span>
+        <!-- Where to follow the order (nothing is sent by WhatsApp or email, so nothing here says
+             so). main.js shows one of the two: a guest is invited to make an account, which takes
+             this browser's orders with it; a signed-in buyer gets the way to Pesanan Saya. -->
+        <p class="paid-card__note" data-paid-guest hidden>
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-user"/></svg>
+          <span>Mau pantau pesanan ini? <a class="link-btn" href="../../daftar/?lanjut=akun%2F%23pesanan" data-paid-signup>Buat akun</a> dulu, pesananmu langsung muncul di Pesanan Saya.</span>
+        </p>
+        <p class="paid-card__note" data-paid-member hidden>
+          <svg class="icon icon--sm" aria-hidden="true"><use href="#i-package"/></svg>
+          <span>Pantau status dan nomor resinya di <a class="link-btn" href="../../akun/#pesanan" data-paid-orders>Pesanan Saya</a>.</span>
         </p>
         <div class="paid-card__actions">
           <a class="btn btn--secondary" href="../../">Ke Beranda</a>
@@ -311,6 +317,6 @@
   <div class="sr-only" aria-live="polite" data-live></div>
 
   <script src="../../assets/js/data.js?v=20261111120000"></script>
-  <script src="../../assets/js/main.js?v=20261202220000"></script>
+  <script src="../../assets/js/main.js?v=20261202230000"></script>
 </body>
 </html>

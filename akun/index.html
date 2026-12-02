@@ -21,7 +21,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:opsz,wght@14..32,400..800&display=swap">
-  <link rel="stylesheet" href="../assets/css/styles.css?v=20261202220000">
+  <link rel="stylesheet" href="../assets/css/styles.css?v=20261202230000">
 </head>
 <body>
   <!-- Icon sprite. Every UI icon is Lucide v1 (ISC licence), the set shadcn/ui ships with; paths
@@ -351,7 +351,6 @@
               <div class="acc-row__text">
                 <p class="acc-row__title">Ganti Email</p>
                 <p class="acc-row__sub" data-acc-mail-now></p>
-                <p class="acc-form__status" role="status" data-acc-mail-status hidden><svg class="icon icon--sm" aria-hidden="true"><use href="#i-check"/></svg>Email diganti</p>
               </div>
               <button class="btn btn--secondary acc-row__btn" type="button" aria-haspopup="dialog" data-acc-mail-open>Ganti Email</button>
             </div>
@@ -442,36 +441,27 @@
     <!-- Ganti Email: the current address, typed to confirm it's the owner, then the new one
          (main.js). -->
     <dialog class="co-dialog auth-reset acc-pw" aria-labelledby="acc-mail-title" data-acc-mail-dialog>
-      <form class="co-dialog__form" novalidate data-acc-mail-form>
+      <!-- The sign-in email cannot be changed from the site yet (it needs a code sent to the new
+           address, and no email is sent yet), so the dialog says so up front and how to ask. -->
+      <div class="co-dialog__form">
         <div class="co-dialog__head">
           <div class="auth-reset__heading">
             <h2 class="co-dialog__title" id="acc-mail-title">Ganti Email</h2>
-            <p class="auth-reset__lead">Kode dikirim ke email barumu.</p>
+            <p class="auth-reset__lead" data-acc-mail-lead>Ganti email belum bisa dari website.</p>
           </div>
           <button class="icon-btn icon-btn--round" type="button" aria-label="Tutup" data-acc-mail-close>
             <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
           </button>
         </div>
-        <div class="co-dialog__body">
-          <div class="pdp-field">
-            <div class="co-float">
-              <input class="pdp-input" id="acc-mail-now" name="current" type="email" placeholder=" " inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" aria-describedby="acc-mail-now-hint">
-              <label class="co-float__label" for="acc-mail-now">Email sekarang</label>
-            </div>
-            <p class="pdp-hint" id="acc-mail-now-hint"></p>
-          </div>
-          <div class="pdp-field">
-            <div class="co-float">
-              <input class="pdp-input" id="acc-mail-new" name="email" type="email" placeholder=" " autocomplete="email" maxlength="100" aria-describedby="acc-mail-new-hint">
-              <label class="co-float__label" for="acc-mail-new">Email baru</label>
-            </div>
-            <p class="pdp-hint" id="acc-mail-new-hint"></p>
-          </div>
+        <div class="co-dialog__body auth-reset__sent">
+          <svg class="icon auth-reset__icon" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+          <p>Untuk sekarang, hubungi CS kami dan sebutkan email akunmu (<strong data-acc-mail-email></strong>) dan email barunya. Nanti kami bantu dari sana, ya.</p>
         </div>
         <div class="co-dialog__foot auth-reset__foot">
-          <button class="btn btn--primary btn--lg btn--block" type="submit"><span data-btn-label>Simpan</span></button>
+          <a class="btn btn--primary btn--lg btn--block" href="../hubungi-kami/" target="_blank" rel="noopener" data-cs-link="Halo Nexura, saya mau ganti email akun saya.">Hubungi CS</a>
+          <button class="link-btn acc-pw__back" type="button" data-acc-mail-close>Tutup</button>
         </div>
-      </form>
+      </div>
     </dialog>
 
     <!-- Ganti Password: the current password, then the new one twice. Lupa password swaps in
@@ -482,7 +472,7 @@
           <div class="auth-reset__heading">
             <h2 class="co-dialog__title" id="acc-pw-title" data-acc-pw-heading>Ganti Password</h2>
             <p class="auth-reset__lead" data-acc-pw-view="change">Buat password baru yang kuat dan aman.</p>
-            <p class="auth-reset__lead" data-acc-pw-view="forgot" hidden>Kami kirim kode verifikasi ke <strong data-acc-pw-email></strong> buat bikin password baru.</p>
+            <p class="auth-reset__lead" data-acc-pw-view="forgot" hidden>Reset password dari website belum tersedia.</p>
           </div>
           <button class="icon-btn icon-btn--round" type="button" aria-label="Tutup" data-acc-pw-close>
             <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
@@ -521,15 +511,14 @@
           </div>
           <button class="link-btn acc-pw__forgot" type="button" data-acc-pw-forgot>Lupa password?</button>
         </div>
-        <div class="co-dialog__body auth-reset__sent" role="status" data-acc-pw-view="sent" hidden>
-          <svg class="icon auth-reset__icon" aria-hidden="true"><use href="#i-mail"/></svg>
-          <p>Kode verifikasinya udah kami kirim ke <strong data-acc-pw-email></strong>. Cek inbox atau folder spam, ya.</p>
+        <div class="co-dialog__body auth-reset__sent" data-acc-pw-view="forgot" hidden>
+          <svg class="icon auth-reset__icon" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+          <p>Untuk sekarang, hubungi CS kami dan sebutkan email akunmu (<strong data-acc-pw-email></strong>). Nanti kami bantu dari sana, ya.</p>
         </div>
         <div class="co-dialog__foot auth-reset__foot">
           <button class="btn btn--primary btn--lg btn--block" type="submit" data-acc-pw-view="change"><span data-btn-label>Simpan</span></button>
-          <button class="btn btn--primary btn--lg btn--block" type="button" data-acc-pw-view="forgot" data-acc-pw-send hidden><span data-btn-label>Kirim Kode Verifikasi</span></button>
+          <a class="btn btn--primary btn--lg btn--block" href="../hubungi-kami/" target="_blank" rel="noopener" data-acc-pw-view="forgot" data-acc-pw-cs data-cs-link="Halo Nexura, saya lupa password akun saya dan mau minta bantuan reset." hidden>Hubungi CS</a>
           <button class="link-btn acc-pw__back" type="button" data-acc-pw-view="forgot" data-acc-pw-back hidden>Kembali</button>
-          <button class="btn btn--primary btn--lg btn--block" type="button" data-acc-pw-view="sent" data-acc-pw-close data-acc-pw-done hidden>Oke</button>
         </div>
       </form>
     </dialog>
@@ -639,6 +628,6 @@
   <div class="sr-only" aria-live="polite" data-live></div>
 
   <script src="../assets/js/data.js?v=20261111120000"></script>
-  <script src="../assets/js/main.js?v=20261202220000"></script>
+  <script src="../assets/js/main.js?v=20261202230000"></script>
 </body>
 </html>

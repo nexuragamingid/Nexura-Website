@@ -104,6 +104,14 @@
     `<svg class="icon${i < n ? '' : ' is-off'}" aria-hidden="true"><use href="#i-star"/></svg>`).join('');
   const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  /* The way to customer service, in one place: a WhatsApp chat opened with `text`, or the
+     contact page when no number is set. Used by the chat bubble, the product page, and every
+     "Hubungi CS" link (an <a data-cs-link="opening message"> in a page's markup). */
+  const csLink = (text) => (store && store.whatsapp
+    ? `https://wa.me/${store.whatsapp}?text=${encodeURIComponent(text)}`
+    : `${SITE}hubungi-kami/`);
+  $$('[data-cs-link]').forEach((a) => { a.href = csLink(a.dataset.csLink || 'Halo Nexura, saya mau tanya.'); });
+
   const live = $('[data-live]');
   const announce = (msg) => { live.textContent = ''; requestAnimationFrame(() => { live.textContent = msg; }); };
 
@@ -307,8 +315,8 @@
       return outcome(res, 'wrong');
     },
     // TODO: changing the sign-in email needs a code sent to the new address, which needs the
-    // email service. Until then the server has no way to do it, and this says so.
-    changeEmail() { return 'unavailable'; },
+    // email service. Until then the server has no way to do it; the Ganti Email dialog on Akun
+    // says so and points to customer service.
     // The saved profile, or null when the server refused or could not be reached. A photo is
     // kept in this browser only (TODO: upload it once there is file storage).
     async update(changes) {
@@ -333,6 +341,9 @@
   api('GET', 'catalog').then((res) => {
     if (!res.ok) return;
     storage.set(CATALOG_KEY, res.data);
+    // ...and the payment methods the server takes, so checkout never lists one it would refuse.
+    const pay = window.NEXURA.checkout;
+    if (Array.isArray(res.data.payments)) pay.payments = pay.payments.filter((m) => res.data.payments.includes(m.id));
     if (Array.isArray(res.data.products)) { applyStock(res.data); stockListeners.forEach((fn) => fn()); }
   });
 
@@ -2152,6 +2163,8 @@
       payToggle.setAttribute('aria-expanded', String(open));
       $('[data-co-pay-toggle-text]', payToggle).textContent = open ? 'Tutup' : 'Lihat Semua';
     }
+    // With one method on offer there is nothing more to see: no "Lihat Semua".
+    const syncPayToggle = () => { payToggle.hidden = cfg.payments.length < 2; };
     payToggle.addEventListener('click', () => setPayOpen(!payList.classList.contains('is-open')));
     payList.addEventListener('keydown', (e) => { payByKey = e.key.startsWith('Arrow'); });
     payList.addEventListener('change', (e) => {
@@ -2274,6 +2287,13 @@
     renderPromo();
     cart.onChange(render);
     stockListeners.push(render); // a line may have sold out (or come back) since the last page view
+    // The same answer names the payment methods the server takes (fewer than data.js lists, on a first visit).
+    stockListeners.push(() => {
+      if (!cfg.payments.some((m) => m.id === prefs.pay) && cfg.payments[0]) { prefs.pay = cfg.payments[0].id; savePrefs(); }
+      renderPayments();
+      syncPayToggle();
+    });
+    syncPayToggle();
     render();
   }
 
@@ -2523,7 +2543,12 @@
       $('[data-paid-id]', paidPage).textContent = order.id;
       $('[data-paid-time]', paidPage).textContent = timeFmt.format(order.paid);
       $('[data-paid-ship]', paidPage).textContent = order.address.name;
-      $('[data-paid-phone]', paidPage).textContent = order.address.phone;
+      // Where to follow it: Pesanan Saya for a signed-in buyer; a guest is offered an account
+      // (signing up moves this browser's orders into it) and lands on Pesanan Saya after.
+      const me = account.current();
+      $('[data-paid-signup]', paidPage).href = `${SIGNUP_PAGE}?lanjut=${encodeURIComponent('akun/#pesanan')}`;
+      $('[data-paid-guest]', paidPage).hidden = !!me;
+      $('[data-paid-member]', paidPage).hidden = !me;
     };
     // An order this browser still has down as unpaid may have been paid since (the gateway
     // reported it late): the server is asked (heldOrder) before the page says there is nothing.
@@ -2892,7 +2917,7 @@
     const chat = $('[data-pdp-chat]', pdp);
     if (store && store.whatsapp) {
       const ask = out ? `Halo Nexura, tolong kabari saya kalau ${p.short} sudah restock.` : `Halo Nexura, saya mau tanya soal ${p.short}.`;
-      chat.href = `https://wa.me/${store.whatsapp}?text=${encodeURIComponent(ask)}`;
+      chat.href = csLink(ask);
       $('[data-pdp-chat-text]', chat).textContent = out ? 'Kabari saya lewat WhatsApp saat restock' : 'Ada pertanyaan? Chat admin lewat WhatsApp';
     } else chat.hidden = true;
 
@@ -3642,23 +3667,11 @@
       'in-email': emailOk,
       'in-password': (v) => v.length > 0 || 'Isi passwordnya.',
     });
-    // Lupa password opens the reset dialog, carrying over the email if one is typed.
-    // TODO: send the code from the backend once it exists. Until then nothing leaves this
-    // browser and the dialog only says it was sent. The message never says whether the email
-    // has an account, so the form can't be used to find out who does.
+    // Lupa password: no email is sent yet, so there is no reset from the site. The dialog says
+    // so and links to customer service (its link is filled by csLink, like every other).
+    // TODO: a real reset (a code by email) once the email service exists.
     const reset = $('[data-reset-dialog]');
-    const resetForm = $('[data-reset-form]', reset);
-    const resetEmail = $('#reset-email', resetForm);
-    const resetSubmit = $('[type="submit"]', resetForm);
-    const validateReset = wireRules(resetForm, { 'reset-email': emailOk });
-    const resetView = (sent) => {
-      $$('[data-reset-ask]', reset).forEach((el) => { el.hidden = sent; });
-      $$('[data-reset-sent]', reset).forEach((el) => { el.hidden = !sent; });
-    };
     $('[data-forgot]', loginForm).addEventListener('click', () => {
-      resetView(false);
-      resetEmail.value = $('#in-email', loginForm).value.trim();
-      setFieldError(resetEmail, '');
       lockScroll(true);
       reset.showModal();
     });
@@ -3666,16 +3679,6 @@
     $$('[data-reset-close]', reset).forEach((b) => b.addEventListener('click', () => reset.close()));
     // A press that starts and ends on the dimmed area outside the box closes it.
     reset.addEventListener('click', (e) => { if (e.target === reset) reset.close(); });
-    resetForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!validateReset()) return;
-      busy(resetSubmit, true, 'Mengirim…');
-      await new Promise((r) => setTimeout(r, 600));
-      busy(resetSubmit, false);
-      $('[data-reset-to]', reset).textContent = resetEmail.value.trim();
-      resetView(true);
-      $('[data-reset-done]', reset).focus();
-    });
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       error.hidden = true;
@@ -4363,9 +4366,9 @@
       addrDialog.addEventListener('click', (e) => { if (e.target === addrDialog) addrDialog.close(); });
 
       /* Pengaturan › Keamanan: Ganti Password opens a dialog asking for the current password
-         and the new one twice. Lupa password swaps in Masuk's reset step for this account's
-         email. TODO: send the code from the backend once it exists; until then nothing leaves
-         this browser and the dialog only says it was sent. */
+         and the new one twice. Lupa password swaps in the same plain answer Masuk gives: a
+         reset from the site is not available yet, with the way to customer service.
+         TODO: a real reset (a code by email) once the email service exists. */
       const pwDialog = $('[data-acc-pw-dialog]', accPage);
       const pwForm = $('[data-acc-pw-form]', pwDialog);
       const pwDate = $('[data-acc-pw-date]', accPage);
@@ -4381,12 +4384,11 @@
         'acc-pw-new': (v) => v.length >= 8 || 'Password minimal 8 karakter.',
         'acc-pw-new2': (v, input) => (v ? input.value === pwNew.value || 'Passwordnya belum sama.' : 'Ulangi password baru.'),
       });
-      // 'change' (the three fields), 'forgot' (send a code) or 'sent'
+      // 'change' (the three fields) or 'forgot' (not available from the site; ask customer service)
       const pwView = (view) => {
         $$('[data-acc-pw-view]', pwDialog).forEach((el) => { el.hidden = el.dataset.accPwView !== view; });
-        $('[data-acc-pw-heading]', pwDialog).textContent = view === 'change' ? 'Ganti Password' : 'Reset Password';
+        $('[data-acc-pw-heading]', pwDialog).textContent = view === 'change' ? 'Ganti Password' : 'Lupa Password';
       };
-      $$('[data-acc-pw-email]', pwDialog).forEach((el) => { el.textContent = me.email; });
       $('[data-acc-pw-open]', accPage).addEventListener('click', () => {
         pwForm.reset();
         $$('.pdp-input', pwForm).forEach((input) => setFieldError(input, ''));
@@ -4398,16 +4400,8 @@
       $$('[data-acc-pw-close]', pwDialog).forEach((b) => b.addEventListener('click', () => pwDialog.close()));
       // A press that starts and ends on the dimmed area outside the box closes it.
       pwDialog.addEventListener('click', (e) => { if (e.target === pwDialog) pwDialog.close(); });
-      $('[data-acc-pw-forgot]', pwDialog).addEventListener('click', () => { pwView('forgot'); $('[data-acc-pw-send]', pwDialog).focus(); });
+      $('[data-acc-pw-forgot]', pwDialog).addEventListener('click', () => { pwView('forgot'); $('[data-acc-pw-cs]', pwDialog).focus(); });
       $('[data-acc-pw-back]', pwDialog).addEventListener('click', () => { pwView('change'); $('#acc-pw-current', pwForm).focus(); });
-      $('[data-acc-pw-send]', pwDialog).addEventListener('click', async (e) => {
-        const btn = e.currentTarget;
-        busy(btn, true, 'Mengirim…');
-        await new Promise((r) => setTimeout(r, 600));
-        busy(btn, false);
-        pwView('sent');
-        $('[data-acc-pw-done]', pwDialog).focus();
-      });
       pwForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (!validatePw()) return;
@@ -4426,55 +4420,26 @@
         setTimeout(() => { pwStatus.hidden = true; }, 4000);
       });
 
-      /* Pengaturan › Keamanan: Ganti Email asks for the current address (it must match the
-         account's) and the new one.
-         TODO: once the backend exists, send the code the dialog promises to the new address and
-         switch only after it is confirmed. */
+      /* Pengaturan › Keamanan: Ganti Email. The sign-in email cannot be changed from the site
+         yet, and the dialog says so from its first line (it used to promise a code, then refuse
+         on Simpan): what to do instead, and the link to customer service.
+         TODO: once email can be sent, ask for the new address here, send it a code and switch
+         only after it is confirmed. */
       const mailDialog = $('[data-acc-mail-dialog]', accPage);
-      const mailForm = $('[data-acc-mail-form]', mailDialog);
-      const mailNew = $('#acc-mail-new', mailForm);
-      const mailSubmit = $('[type="submit"]', mailForm);
-      const mailStatus = $('[data-acc-mail-status]', accPage);
       const showMail = (email) => {
         $('[data-acc-mail-now]', accPage).textContent = email;
         $('#acc-email', form).value = email;
         $('[data-acc-email]', accPage).textContent = email;
-        $$('[data-acc-pw-email]', pwDialog).forEach((el) => { el.textContent = email; });
+        $$('[data-acc-pw-email], [data-acc-mail-email]', accPage).forEach((el) => { el.textContent = email; });
       };
       showMail(me.email);
-      const validateMail = wireRules(mailForm, {
-        'acc-mail-now': (v) => (!v ? 'Isi email kamu sekarang.' : emailKey(v) === account.current().email || 'Email ini bukan email akunmu.'),
-        'acc-mail-new': emailOk,
-      });
       $('[data-acc-mail-open]', accPage).addEventListener('click', () => {
-        mailForm.reset();
-        $$('.pdp-input', mailForm).forEach((input) => setFieldError(input, ''));
         lockScroll(true);
         mailDialog.showModal();
       });
       mailDialog.addEventListener('close', () => lockScroll(false));
       $$('[data-acc-mail-close]', mailDialog).forEach((b) => b.addEventListener('click', () => mailDialog.close()));
       mailDialog.addEventListener('click', (e) => { if (e.target === mailDialog) mailDialog.close(); });
-      mailForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (!validateMail()) return;
-        if (emailKey(mailNew.value) === account.current().email) {
-          setFieldError(mailNew, 'Ini email kamu sekarang.');
-          mailNew.focus();
-          return;
-        }
-        busy(mailSubmit, true, 'Menyimpan…');
-        await new Promise((r) => setTimeout(r, 400));
-        const result = account.changeEmail(mailNew.value);
-        busy(mailSubmit, false);
-        if (result === 'unavailable') { setFieldError(mailNew, 'Ganti email belum bisa dari sini. Hubungi kami, ya.'); mailNew.focus(); return; }
-        if (result === 'exists') { setFieldError(mailNew, 'Email ini udah dipakai akun lain.'); mailNew.focus(); return; }
-        mailDialog.close();
-        showMail(account.current().email);
-        mailStatus.hidden = false;
-        announce('Email diganti.');
-        setTimeout(() => { mailStatus.hidden = true; }, 4000);
-      });
     }
   }
 
@@ -4589,7 +4554,7 @@
   if (!$('[data-auth-page], [data-account-page], [data-scan-page]')) {
     const bubble = document.createElement('a');
     bubble.className = 'chat-bubble';
-    bubble.href = 'https://wa.me/6212345678901?text=' + encodeURIComponent('Halo Nexura, saya mau tanya.');
+    bubble.href = csLink('Halo Nexura, saya mau tanya.');
     bubble.target = '_blank';
     bubble.rel = 'noopener';
     bubble.setAttribute('aria-label', 'Chat dengan Nexura di WhatsApp');
