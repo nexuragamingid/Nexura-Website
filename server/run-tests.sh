@@ -34,6 +34,8 @@ start_server 'DEMO_PAYMENTS="no"'
 npx wrangler d1 execute nexura-staging --local --command "INSERT OR IGNORE INTO sensi_players (id, name, role, image, settings) VALUES ('jeje', 'Pemain Uji', 'Tes', 'x', '[]')" > /dev/null
 for f in out/test01-jeje.sql out/shared.sql; do npx wrangler d1 execute nexura-staging --local --file "$f" > /dev/null; done
 node test/api.test.mjs "$BASE" "$(sed -n 2p out/test01-jeje.csv)" "$(sed -n 3p out/test01-jeje.csv)" NEXURA-SENSI-2026
+# Trips to the database per sign-in and sign-up (the Worker's code against an in-memory database).
+node --no-warnings test/round-trips.test.mjs
 
 # The payment gateway, against a stand-in Duitku (test/mock-duitku.mjs) with made-up keys.
 MOCK_PORT=${MOCK_PORT:-8799}; MOCK="http://localhost:$MOCK_PORT"; DCODE="DTEST"; DKEY="kunci-tes-bukan-asli"

@@ -158,11 +158,15 @@ function address(v) {
 
 /* ------------------------------ rate limits ------------------------------ */
 
+// The count and the note of an attempt as statements, for callers that send them to the
+// database together with their own (each trip to the database costs the visitor time).
+const attemptsQuery = (db, bucket, windowMs) => db.prepare('SELECT COUNT(*) AS n FROM rate_events WHERE bucket = ? AND at > ?').bind(bucket, Date.now() - windowMs);
+const recordQuery = (db, bucket) => db.prepare('INSERT INTO rate_events (bucket, at) VALUES (?, ?)').bind(bucket, Date.now());
 async function attempts(db, bucket, windowMs) {
-  const row = await db.prepare('SELECT COUNT(*) AS n FROM rate_events WHERE bucket = ? AND at > ?').bind(bucket, Date.now() - windowMs).first();
+  const row = await attemptsQuery(db, bucket, windowMs).first();
   return row.n;
 }
-const record = (db, bucket) => db.prepare('INSERT INTO rate_events (bucket, at) VALUES (?, ?)').bind(bucket, Date.now()).run();
+const record = (db, bucket) => recordQuery(db, bucket).run();
 async function limit(db, bucket, max, windowMs) {
   if (await attempts(db, bucket, windowMs) >= max) throw new HttpError(429, 'too_many_attempts');
 }
@@ -204,21 +208,34 @@ async function holderOf(ctx, { create = false } = {}) {
   return id ? `g:${id}` : null;
 }
 
-async function startSession(ctx, userId) {
+/* Signing a browser in, in two parts so the caller can send the statements in one trip to the
+   database with its own: `statements` (the session, and what this browser did as a guest moving
+   into the account), then `begin()` once they have run, which hands the browser its cookies.
+   Nothing is set on the browser if the statements fail. */
+async function newSession(ctx, userId) {
   const token = randomHex(32);
   const now = Date.now();
-  await ctx.db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .bind(await sha256(token), userId, now, now + SESSION_DAYS * DAY).run();
-  setCookie(ctx, SESSION_COOKIE, token, SESSION_DAYS * 24 * 3600);
-  // What this browser did as a guest (orders, opened sensi) moves into the account.
   const guest = guestId(ctx);
-  if (guest) {
-    await ctx.db.batch([
-      ctx.db.prepare('UPDATE orders SET holder = ? WHERE holder = ?').bind(`u:${userId}`, `g:${guest}`),
-      ctx.db.prepare('UPDATE sensi_codes SET holder = ? WHERE holder = ?').bind(`u:${userId}`, `g:${guest}`),
-    ]);
-    setCookie(ctx, GUEST_COOKIE, '', 0);
-  }
+  return {
+    statements: [
+      ctx.db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
+        .bind(await sha256(token), userId, now, now + SESSION_DAYS * DAY),
+      // What this browser did as a guest (orders, opened sensi) moves into the account.
+      ...(guest ? [
+        ctx.db.prepare('UPDATE orders SET holder = ? WHERE holder = ?').bind(`u:${userId}`, `g:${guest}`),
+        ctx.db.prepare('UPDATE sensi_codes SET holder = ? WHERE holder = ?').bind(`u:${userId}`, `g:${guest}`),
+      ] : []),
+    ],
+    begin() {
+      setCookie(ctx, SESSION_COOKIE, token, SESSION_DAYS * 24 * 3600);
+      if (guest) setCookie(ctx, GUEST_COOKIE, '', 0);
+    },
+  };
+}
+async function startSession(ctx, userId) {
+  const session = await newSession(ctx, userId);
+  await ctx.db.batch(session.statements);
+  session.begin();
 }
 
 /* ------------------------------ accounts ------------------------------ */
@@ -227,17 +244,24 @@ async function signUp(ctx) {
   const body = await readBody(ctx.request);
   const data = { name: text(body.name, 'name', 2, 80), email: email(body.email), phone: optionalPhone(body.phone), password: password(body.password) };
   await limit(ctx.db, `signup:${ctx.ip}`, 10, HOUR);
-  await record(ctx.db, `signup:${ctx.ip}`);
   const salt = randomHex(16);
   const id = randomHex(16);
+  const session = await newSession(ctx, id);
+  // One trip, one transaction: the attempt is noted, the account made and the browser signed in.
   try {
-    await ctx.db.prepare('INSERT INTO users (id, email, name, phone, pw_hash, pw_salt, pw_iter, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, data.email, data.name, data.phone, await hashPassword(data.password, salt, PBKDF2_ITERATIONS), salt, PBKDF2_ITERATIONS, Date.now()).run();
+    await ctx.db.batch([
+      recordQuery(ctx.db, `signup:${ctx.ip}`),
+      ctx.db.prepare('INSERT INTO users (id, email, name, phone, pw_hash, pw_salt, pw_iter, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, data.email, data.name, data.phone, await hashPassword(data.password, salt, PBKDF2_ITERATIONS), salt, PBKDF2_ITERATIONS, Date.now()),
+      ...session.statements,
+    ]);
   } catch (e) {
-    if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'email_exists');
-    throw e;
+    if (!String(e.message).includes('UNIQUE')) throw e;
+    // The email is taken, so nothing above was saved; the attempt still counts towards the limit.
+    await record(ctx.db, `signup:${ctx.ip}`);
+    throw new HttpError(409, 'email_exists');
   }
-  await startSession(ctx, id);
+  session.begin();
   return json(ctx, 201, { user: publicUser({ ...data, created_at: Date.now() }) });
 }
 
@@ -247,9 +271,15 @@ async function signIn(ctx) {
   const body = await readBody(ctx.request);
   const mail = email(body.email);
   const pw = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
-  await limit(ctx.db, `login:mail:${mail}`, 5, 15 * MIN);
-  await limit(ctx.db, `login:ip:${ctx.ip}`, 30, 15 * MIN);
-  const user = await ctx.db.prepare('SELECT * FROM users WHERE email = ?').bind(mail).first();
+  // One trip: both attempt counts and the account. Past a limit the answer is the same whether
+  // or not there is such an account.
+  const [byMail, byIp, found] = await ctx.db.batch([
+    attemptsQuery(ctx.db, `login:mail:${mail}`, 15 * MIN),
+    attemptsQuery(ctx.db, `login:ip:${ctx.ip}`, 15 * MIN),
+    ctx.db.prepare('SELECT * FROM users WHERE email = ?').bind(mail),
+  ]);
+  if (byMail.results[0].n >= 5 || byIp.results[0].n >= 30) throw new HttpError(429, 'too_many_attempts');
+  const user = found.results[0] || null;
   const hash = await hashPassword(pw, user ? user.pw_salt : DUMMY_SALT, user ? user.pw_iter : PBKDF2_ITERATIONS);
   if (!user || !safeEqual(hash, user.pw_hash)) {
     await ctx.db.batch([
