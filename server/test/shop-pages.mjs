@@ -19,10 +19,7 @@ async function newPage(context) {
 const go = async (page, path) => { await page.goto(BASE + path, { waitUntil: 'networkidle0' }); await new Promise((r) => setTimeout(r, 700)); await page.waitForNetworkIdle({ idleTime: 300 }).catch(() => {}); };
 const text = (page, sel) => page.$eval(sel, (n) => n.textContent.trim());
 const inPage = (page, method, path, body) => page.evaluate(async (m, p, b) => { const r = await fetch(p, { method: m, headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, data: await r.json() }; }, method, path, body);
-const fillCart = (page, items) => page.evaluate((list) => {
-  localStorage.setItem('nexura-cart-v1', JSON.stringify(list));
-  localStorage.setItem('nexura-address-v1', JSON.stringify({ name: 'Dimas Pratama', phone: '081234567890', street: 'Jl. Pemuda No. 118', city: 'Surabaya', postal: '60271' }));
-}, items);
+const fillCart = (page, items) => page.evaluate((list) => { localStorage.setItem('nexura-cart-v1', JSON.stringify(list)); }, items);
 
 const phone = await browser.createBrowserContext();
 const page = await newPage(phone);
@@ -34,6 +31,8 @@ await page.type('#up-password2', 'rahasia-dimas-1');
 await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), page.$eval('[data-signup-form] [type="submit"]', (b) => b.click())]);
 
 sql(`UPDATE users SET is_admin = 1 WHERE email = '${mail}'`); // so this test can also look at stock and ship the order
+// The buyer's address: an account's is kept by the server, and checkout reads it from there.
+await inPage(page, 'PUT', '/api/me/addresses', { addresses: [{ name: 'Dimas Pratama', phone: '081234567890', street: 'Jl. Pemuda No. 118', city: 'Surabaya', postal: '60271' }] });
 const stockOf = async (product, variant) => (await inPage(page, 'GET', '/api/admin/stock')).data.stock.find((x) => x.product === product && x.variant === variant).qty;
 const stockBefore = await stockOf('iceglow', 'ungu');
 

@@ -110,6 +110,32 @@ check('order list holds only your own', r.status === 200 && r.data.orders.length
 await ani('PUT', '/api/me/addresses', { addresses: [addr] });
 r = await budi('GET', '/api/me/addresses');
 check('address book holds only your own', r.status === 200 && r.data.addresses.length === 0);
+
+console.log('Address book');
+const pin = { title: 'Jl. Kemang Raya No. 12', sub: 'Bangka, Mampang Prapatan', street: 'Jl. Kemang Raya No. 12', city: 'Jakarta Selatan', postal: '12730' };
+const addr2 = { name: 'Ani (kantor)', phone: '+62 812-9876-5432', street: 'Jl. Sudirman Kav. 52', city: 'Jakarta Pusat', postal: '10210', courierNote: 'Titip resepsionis lantai 3', pin };
+r = await ani('PUT', '/api/me/addresses', { addresses: [addr2, addr] });
+check('saves the list in the order given, with the courier note and map pin', r.status === 200 && r.data.addresses.length === 2 && r.data.addresses[0].name === addr2.name
+  && r.data.addresses[0].courierNote === addr2.courierNote && JSON.stringify(r.data.addresses[0].pin) === JSON.stringify(pin)
+  && r.data.addresses[1].street === addr.street && r.data.addresses[1].courierNote === '' && !('pin' in r.data.addresses[1]), JSON.stringify(r.data));
+r = await ani('GET', '/api/me/addresses');
+check('...and reads it back the same', r.data.addresses.map((a) => a.name).join('|') === `${addr2.name}|${addr.name}` && r.data.addresses[0].phone === '+6281298765432' && r.data.addresses[0].pin.title === pin.title);
+for (const [name, list] of [
+  ['a courier note that is too long', [{ ...addr, courierNote: 'x'.repeat(101) }]],
+  ['a pin that is not a place', [{ ...addr, pin: 'di sini' }]],
+  ['a pin with an oversized field', [{ ...addr, pin: { ...pin, sub: 'x'.repeat(301) } }]],
+  ['more than ten addresses', Array.from({ length: 11 }, () => addr)],
+  ['one bad address among good ones', [addr, { ...addr, postal: 'abcde' }]],
+]) {
+  r = await ani('PUT', '/api/me/addresses', { addresses: list });
+  check(`refused: ${name}`, r.status === 400 && r.data.error === 'invalid_field', `${r.status} ${JSON.stringify(r.data)}`);
+}
+r = await ani('GET', '/api/me/addresses');
+check('...and a refused save leaves the book as it was', r.data.addresses.length === 2 && r.data.addresses[0].name === addr2.name);
+r = await ani('PUT', '/api/me/addresses', { addresses: [{ ...addr, user_id: 'x', id: 'pilih-sendiri' }] });
+check('an address cannot be filed under another account or given an id', r.status === 200 && r.data.addresses[0].id !== 'pilih-sendiri' && (await budi('GET', '/api/me/addresses')).data.addresses.length === 0);
+r = await stranger('PUT', '/api/me/addresses', { addresses: [addr] });
+check('saving needs a sign-in', r.status === 401);
 r = await ani('GET', "/api/orders/' OR '1'='1");
 check('SQL in the address bar opens nothing', r.status === 404);
 r = await stranger('POST', '/api/payments/duitku/callback', { merchantOrderId: orderA, resultCode: '00' });

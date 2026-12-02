@@ -217,6 +217,11 @@
   const ME_KEY = 'nexura-me-v1';
   const PHOTO_KEY = 'nexura-photo-v1';
   const ORDERS_KEY = 'nexura-orders-v1';
+  // The address book (see `addressBook` below): Utama alone as checkout reads it, the whole
+  // list, and whose list this browser's copy is.
+  const ADDR_KEY = 'nexura-address-v1';
+  const ADDRS_KEY = 'nexura-addresses-v1';
+  const ADDR_SYNC_KEY = 'nexura-addresses-sync-v1';
   // The click-through prototype kept accounts (with password hashes) in this browser. Gone now.
   try { localStorage.removeItem('nexura-users-v1'); localStorage.removeItem('nexura-session-v1'); } catch { /* nothing to clear */ }
 
@@ -250,7 +255,9 @@
       // Signed out: the profile copy goes, and so do the orders this browser was showing for
       // that account. A guest who was never signed in keeps theirs (the order they are paying).
       const wasSignedIn = !!storage.get(ME_KEY);
-      try { (wasSignedIn ? [ME_KEY, ORDERS_KEY, ORDER_KEY] : [ME_KEY]).forEach((k) => localStorage.removeItem(k)); } catch { /* nothing to clear */ }
+      // The same for this browser's copy of the account's address book (the account keeps its own).
+      const accountKeys = [ORDERS_KEY, ORDER_KEY, ...(storage.get(ADDR_SYNC_KEY) ? [ADDR_KEY, ADDRS_KEY, ADDR_SYNC_KEY] : [])];
+      try { (wasSignedIn ? [ME_KEY, ...accountKeys] : [ME_KEY]).forEach((k) => localStorage.removeItem(k)); } catch { /* nothing to clear */ }
     },
     // Asks the server who is signed in. true when that differs from what the page was drawn with.
     async refresh() {
@@ -275,6 +282,8 @@
     },
     start(user) { account.remember(user); },
     async signOut() {
+      // an address the server has not taken yet gets one more try before this browser's copy goes
+      if ((storage.get(ADDR_SYNC_KEY) || {}).pending) await addressBook.sync();
       await api('POST', 'auth/logout', {});
       account.remember(null);
     },
@@ -357,6 +366,88 @@
       return JSON.stringify(orderBook.all()) !== before;
     },
   };
+
+  /* Saved addresses, for checkout and Akun. The first is Utama: the one checkout fills in and
+     ships to. A guest's are kept in this browser only. A signed-in buyer's are kept by the
+     server (me/addresses), so they follow the account to any device; this browser holds a copy
+     to draw from straight away, marked with whose it is (ADDR_SYNC_KEY). A save the server did
+     not take stays in the copy, marked pending, and is sent again on a later page view, so a
+     failed request never costs the buyer an address. */
+  const MAX_ADDRESSES = 10; // the server's limit
+  const addrId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  // The server keeps a phone number without its spaces and dashes.
+  const addrPart = (a, k) => (k === 'phone' ? String(a[k] || '').replace(/[\s-]/g, '') : a[k] || '');
+  const sameAddr = (a, b) => ['name', 'phone', 'street', 'city', 'postal'].every((k) => addrPart(a, k) === addrPart(b, k));
+  let addrSends = 0;
+  const addressBook = {
+    // This browser's list. An address checkout saved on its own (ADDR_KEY) since the list was
+    // written replaces Utama, as the newer of the two.
+    all() {
+      let list = storage.get(ADDRS_KEY) || [];
+      const main = storage.get(ADDR_KEY);
+      if (main && !(list[0] && sameAddr(list[0], main))) list = [{ ...main, id: list[0]?.id || addrId() }, ...list.slice(list.length ? 1 : 0)];
+      return list;
+    },
+    main: () => addressBook.all()[0] || null,
+    keep(list) {
+      storage.set(ADDRS_KEY, list);
+      if (list.length) { const { id, ...main } = list[0]; storage.set(ADDR_KEY, main); } else { try { localStorage.removeItem(ADDR_KEY); } catch { /* nothing to clear */ } }
+    },
+    // Saves a changed list. 'ok', or 'local' when a signed-in buyer's change is in this browser
+    // only for now (the server refused it or could not be reached).
+    async save(list) {
+      addressBook.keep(list);
+      const me = account.current();
+      if (!me) return 'ok';
+      const inStep = () => { const mark = storage.get(ADDR_SYNC_KEY); return !!mark && mark.owner === me.email; };
+      if (inStep()) return addressBook.send(me);
+      // The account's book has not been read on this browser yet (it could not be reached), so
+      // this list is joined to it rather than written over it.
+      await addressBook.sync();
+      return inStep() && !storage.get(ADDR_SYNC_KEY).pending ? 'ok' : 'local';
+    },
+    // This browser's list becomes the account's, and what the server kept comes back. Each card
+    // keeps the id it has on this page, so one being edited is still found afterwards.
+    async send(me) {
+      const sent = addressBook.all();
+      const turn = ++addrSends;
+      const res = await api('PUT', 'me/addresses', { addresses: sent.map(({ id, ...a }) => a) });
+      if (turn !== addrSends) return 'ok'; // a newer change went out after this one; its answer settles the copy
+      if (!res.ok) { storage.set(ADDR_SYNC_KEY, { owner: me.email, pending: true }); return 'local'; }
+      addressBook.keep(res.data.addresses.map((a, i) => ({ ...a, id: sent[i] ? sent[i].id : a.id })));
+      storage.set(ADDR_SYNC_KEY, { owner: me.email, pending: false });
+      return 'ok';
+    },
+    // Signed in: brings this browser's copy in step with the account. true when the copy changed.
+    async sync() {
+      const me = account.current();
+      if (!me) return false;
+      // compared without the ids, which are this page's own handles
+      const picture = () => JSON.stringify(addressBook.all().map(({ id, ...a }) => a));
+      const before = picture();
+      const mark = storage.get(ADDR_SYNC_KEY);
+      const mine = !!mark && mark.owner === me.email;
+      if (mine && mark.pending) await addressBook.send(me);
+      else {
+        const res = await api('GET', 'me/addresses');
+        if (!res.ok) return false;
+        const server = res.data.addresses;
+        // Addresses saved here as a guest, before signing in, join the account's: all of them
+        // when its book is empty, else those it does not have yet, after its own. (A copy
+        // marked as another account's is not this buyer's to add.)
+        const extra = mark ? [] : addressBook.all().filter((a) => !server.some((x) => sameAddr(x, a)));
+        if (extra.length) {
+          addressBook.keep([...server, ...extra].slice(0, MAX_ADDRESSES));
+          await addressBook.send(me);
+        } else {
+          addressBook.keep(server);
+          storage.set(ADDR_SYNC_KEY, { owner: me.email, pending: false });
+        }
+      }
+      return picture() !== before;
+    },
+  };
+  const ADDR_LOCAL_ONLY = 'Perubahan alamatmu baru tersimpan di perangkat ini, belum ke akunmu. Nanti kami coba simpan lagi, ya.';
 
   // A page's address relative to the site root, for ?lanjut= (where to go after signing in).
   const herePath = () => location.href.slice(SITE.length) || './';
@@ -1561,7 +1652,8 @@
 
   /* ------------------------------------------------------------------
      Checkout page (/checkout/)
-     Buys the lines ticked in the cart: an address (guest checkout, kept in this browser), a
+     Buys the lines ticked in the cart: an address (the account's Utama, or for a guest the one
+     kept in this browser; see `addressBook`), a
      courier with optional insurance, a note, a payment method and a promo code. Couriers,
      payments and promos come from NEXURA.checkout in data.js. The cart stays the source of
      the lines, so a change in another tab redraws the order here.
@@ -1569,7 +1661,6 @@
   const coPage = $('[data-checkout-page]');
   if (coPage) {
     const cfg = window.NEXURA.checkout;
-    const ADDR_KEY = 'nexura-address-v1';
     const EMAIL_KEY = 'nexura-guest-email-v1';
     const PREFS_KEY = 'nexura-checkout-v1';
     const filled = $('[data-co-filled]', coPage);
@@ -1599,7 +1690,7 @@
     if (!cfg.payments.some((m) => m.id === prefs.pay)) prefs.pay = cfg.payments[0].id;
     prefs.promo = promoOf(prefs.promo) || '';
     const savePrefs = () => storage.set(PREFS_KEY, prefs);
-    let address = storage.get(ADDR_KEY);
+    let address = addressBook.main();
     // A guest's order needs an email (the payment gateway asks for one); a signed-in buyer's
     // goes under their account's, so only a guest is asked, in the address dialog.
     const isGuest = !account.current();
@@ -1694,7 +1785,7 @@
       name: (v) => v.length >= 2 || 'Isi nama penerima.',
       phone: (v) => /^(\+?62|0)8\d{7,12}$/.test(v.replace(/[\s-]/g, '')) || 'Nomor WhatsApp diawali 08 atau +62, contoh 0812 3456 7890.',
       street: (v) => v.length >= 10 || 'Tulis alamat lengkap: jalan, nomor rumah, kelurahan, kecamatan.',
-      city: (v) => !!v || 'Isi kota atau kabupaten.',
+      city: (v) => v.length >= 2 || 'Isi kota atau kabupaten.',
       postal: (v) => /^\d{5}$/.test(v) || 'Kode pos 5 angka.',
       courierNote: () => true, // optional
       ...(isGuest ? { email: (v) => emailValid(v) || 'Tulis email yang bener, contoh nama@gmail.com.' } : {}),
@@ -1863,17 +1954,35 @@
     });
     field('postal').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, ''); });
 
-    addrForm.addEventListener('submit', (e) => {
+    // Said under the address when a signed-in buyer's change reached this browser but not the account.
+    const addrTrouble = document.createElement('p');
+    addrTrouble.className = 'co-error';
+    addrTrouble.dataset.coAddressTrouble = '';
+    addrTrouble.setAttribute('role', 'alert');
+    addrTrouble.hidden = true;
+    addrCard.append(addrTrouble);
+
+    addrForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const bad = Object.keys(rules).filter((name) => !check(name));
       if (bad.length) { field(bad[0]).focus(); return; }
       address = Object.fromEntries(addrNames.map((name) => [name, field(name).value.trim().replace(/\s+/g, ' ')]));
       if (pin) address.pin = pin;
-      storage.set(ADDR_KEY, address);
       if (isGuest) { guestEmail = field('email').value.trim(); storage.set(EMAIL_KEY, guestEmail); }
       renderAddress();
       dialog.close();
       announce('Alamat pengiriman disimpan.');
+      // Checkout edits Utama; the buyer's other saved addresses stay behind it.
+      const book = addressBook.all();
+      const saved = await addressBook.save([{ ...address, id: book[0]?.id || addrId() }, ...book.slice(1)]);
+      addrTrouble.textContent = saved === 'local' ? `${ADDR_LOCAL_ONLY} Kamu tetap bisa lanjut bayar.` : '';
+      addrTrouble.hidden = saved !== 'local';
+    });
+    // A signed-in buyer's addresses are the account's: Utama may be newer there than in this browser's copy.
+    addressBook.sync().then((changed) => {
+      if (!changed) return;
+      address = addressBook.main();
+      renderAddress();
     });
 
     /* Delivery */
@@ -4007,31 +4116,29 @@
       });
 
       /* Pengaturan › Alamat Pengiriman: Atur opens Atur Alamat, the saved addresses as cards.
-         The first is Utama: it is the one checkout fills in and ships to (ADDR_KEY, which this
-         keeps in step), so checkout needs no list of its own. Kept in this browser until there
-         is a backend to hold them per account. */
-      const ADDR_KEY = 'nexura-address-v1';
-      const ADDRS_KEY = 'nexura-addresses-v1';
+         The first is Utama: it is the one checkout fills in and ships to. The list is the
+         account's, kept by the server (see `addressBook`). */
       const addrDialog = $('[data-acc-addr-dialog]', accPage);
       const addrForm = $('[data-acc-addr-form]', addrDialog);
       const addrListEl = $('[data-acc-addr-list]', addrDialog);
       const addrText = $('[data-acc-addr-text]', accPage);
       const addrFields = { name: 'acc-addr-name', phone: 'acc-addr-phone', street: 'acc-addr-street', city: 'acc-addr-city', postal: 'acc-addr-postal' };
-      const sameAddr = (a, b) => Object.keys(addrFields).every((k) => (a[k] || '') === (b[k] || ''));
-      const addrId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      // An address checkout saved since (ADDR_KEY) replaces Utama, as the newer of the two.
-      function loadAddrs() {
-        let list = storage.get(ADDRS_KEY) || [];
-        const main = storage.get(ADDR_KEY);
-        if (main && !(list[0] && sameAddr(list[0], main))) list = [{ ...main, id: list[0]?.id || addrId() }, ...list.slice(list.length ? 1 : 0)];
-        return list;
-      }
-      function saveAddrs(list) {
-        storage.set(ADDRS_KEY, list);
-        if (list.length) { const { id, ...main } = list[0]; storage.set(ADDR_KEY, main); } else { try { localStorage.removeItem(ADDR_KEY); } catch { /* nothing to clear */ } }
-      }
-      let addrs = loadAddrs();
+      const addrTrouble = $('[data-acc-addr-trouble]', addrDialog);
+      const addrSay = (msg) => {
+        addrTrouble.textContent = msg;
+        addrTrouble.hidden = !msg;
+        if (msg) addrTrouble.scrollIntoView({ block: 'nearest' });
+      };
+      let addrs = addressBook.all();
       let editing = null;
+      // Shows the change at once, then sends it to the account and draws what was kept.
+      async function saveAddrs() {
+        renderAddrs();
+        const saved = await addressBook.save(addrs);
+        addrs = addressBook.all();
+        renderAddrs();
+        addrSay(saved === 'local' ? ADDR_LOCAL_ONLY : '');
+      }
       const renderAddrs = () => {
         const main = addrs[0];
         addrText.textContent = main
@@ -4071,7 +4178,7 @@
         'acc-addr-name': (v) => v.length >= 2 || 'Isi nama penerima.',
         'acc-addr-phone': (v) => /^(\+?62|0)8\d{7,12}$/.test(v.replace(/[\s-]/g, '')) || 'Nomor WhatsApp diawali 08 atau +62, contoh 0812 3456 7890.',
         'acc-addr-street': (v) => v.length >= 10 || 'Tulis alamat lengkap: jalan, nomor rumah, kelurahan, kecamatan.',
-        'acc-addr-city': (v) => !!v || 'Isi kota atau kabupaten.',
+        'acc-addr-city': (v) => v.length >= 2 || 'Isi kota atau kabupaten.',
         'acc-addr-postal': (v) => /^\d{5}$/.test(v) || 'Kode pos 5 angka.',
       });
       addrForm.addEventListener('submit', (e) => {
@@ -4082,12 +4189,11 @@
         addrs = editing
           ? addrs.map((a) => (a.id === editing ? { ...a, ...next } : a))
           : [...addrs, { ...next, id: addrId() }];
-        saveAddrs(addrs);
-        renderAddrs();
         announce(editing ? 'Alamat diubah.' : 'Alamat ditambahkan.');
         editing = null;
         addrView('list');
         $('[data-acc-addr-add]', addrDialog).focus();
+        saveAddrs();
       });
       addrListEl.addEventListener('click', (e) => {
         const b = e.target.closest('button');
@@ -4101,21 +4207,35 @@
           addrs = [a, ...addrs.filter((x) => x !== a)];
           announce('Alamat utama diganti.');
         } else return;
-        saveAddrs(addrs);
-        renderAddrs();
         $('[data-acc-addr-add]', addrDialog).focus();
+        saveAddrs();
       });
-      $('[data-acc-addr-add]', addrDialog).addEventListener('click', () => { editing = null; addrView('form'); });
+      $('[data-acc-addr-add]', addrDialog).addEventListener('click', () => {
+        if (addrs.length >= MAX_ADDRESSES) { addrSay(`Maksimal ${MAX_ADDRESSES} alamat. Hapus salah satu dulu, ya.`); return; }
+        editing = null;
+        addrView('form');
+      });
       $('[data-acc-addr-cancel]', addrDialog).addEventListener('click', () => { editing = null; addrView('list'); $('[data-acc-addr-add]', addrDialog).focus(); });
       $('[data-acc-addr-open]', accPage).addEventListener('click', () => {
-        addrs = loadAddrs();
+        addrs = addressBook.all();
         renderAddrs();
+        // still true while a change waits to reach the account
+        addrSay((storage.get(ADDR_SYNC_KEY) || {}).pending ? ADDR_LOCAL_ONLY : '');
         editing = null;
         addrView('list');
         lockScroll(true);
         addrDialog.showModal();
       });
       addrDialog.addEventListener('close', () => lockScroll(false));
+      // The account's list, which another device may have changed (and which takes in addresses
+      // saved here before signing in). An address being edited keeps its place in the list.
+      addressBook.sync().then((changed) => {
+        if (!changed) return;
+        const at = addrs.findIndex((a) => a.id === editing);
+        addrs = addressBook.all();
+        if (editing) editing = addrs[at] ? addrs[at].id : null;
+        renderAddrs();
+      });
       $$('[data-acc-addr-close]', addrDialog).forEach((b) => b.addEventListener('click', () => addrDialog.close()));
       addrDialog.addEventListener('click', (e) => { if (e.target === addrDialog) addrDialog.close(); });
 

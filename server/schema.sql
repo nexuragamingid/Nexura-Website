@@ -37,7 +37,9 @@ CREATE TABLE IF NOT EXISTS addresses (
   phone       TEXT NOT NULL,
   street      TEXT NOT NULL,
   city        TEXT NOT NULL,
-  postal      TEXT NOT NULL
+  postal      TEXT NOT NULL,
+  courier_note TEXT NOT NULL DEFAULT '',  -- optional note for the courier
+  pin         TEXT                        -- optional map pin, JSON {title, sub, street, city, postal}
 );
 CREATE INDEX IF NOT EXISTS addresses_user ON addresses(user_id, position);
 

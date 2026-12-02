@@ -155,6 +155,18 @@ function address(v) {
     postal,
   };
 }
+// An address in the address book: the same, plus what the pages keep with it. The note for the
+// courier is optional; so is the map pin (the place the buyer marked, as the page showed it).
+function savedAddress(v) {
+  const a = address(v);
+  const courierNote = text(v.courierNote ?? '', 'address.courierNote', 0, 100);
+  let pin = null;
+  if (v.pin != null) {
+    if (typeof v.pin !== 'object' || Array.isArray(v.pin)) throw bad('invalid_field', { field: 'address.pin' });
+    pin = Object.fromEntries(['title', 'sub', 'street', 'city', 'postal'].map((k) => [k, text(v.pin[k] ?? '', 'address.pin', 0, 300)]));
+  }
+  return { ...a, courierNote, pin };
+}
 
 /* ------------------------------ rate limits ------------------------------ */
 
@@ -333,18 +345,24 @@ async function changePassword(ctx) {
 
 async function getAddresses(ctx) {
   const user = await requireUser(ctx);
-  const { results } = await ctx.db.prepare('SELECT id, name, phone, street, city, postal FROM addresses WHERE user_id = ? ORDER BY position').bind(user.id).all();
-  return json(ctx, 200, { addresses: results });
+  const { results } = await ctx.db.prepare('SELECT id, name, phone, street, city, postal, courier_note, pin FROM addresses WHERE user_id = ? ORDER BY position').bind(user.id).all();
+  return json(ctx, 200, {
+    addresses: results.map((r) => ({
+      id: r.id, name: r.name, phone: r.phone, street: r.street, city: r.city, postal: r.postal,
+      courierNote: r.courier_note, ...(r.pin ? { pin: JSON.parse(r.pin) } : {}),
+    })),
+  });
 }
 async function putAddresses(ctx) {
   const user = await requireUser(ctx);
   const body = await readBody(ctx.request);
   if (!Array.isArray(body.addresses) || body.addresses.length > MAX_ADDRESSES) throw bad('invalid_field', { field: 'addresses' });
-  const list = body.addresses.map(address);
+  const list = body.addresses.map(savedAddress);
+  // One transaction: the book is replaced whole, or (on any failure) left as it was.
   await ctx.db.batch([
     ctx.db.prepare('DELETE FROM addresses WHERE user_id = ?').bind(user.id),
-    ...list.map((a, i) => ctx.db.prepare('INSERT INTO addresses (id, user_id, position, name, phone, street, city, postal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(randomHex(8), user.id, i, a.name, a.phone, a.street, a.city, a.postal)),
+    ...list.map((a, i) => ctx.db.prepare('INSERT INTO addresses (id, user_id, position, name, phone, street, city, postal, courier_note, pin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(randomHex(8), user.id, i, a.name, a.phone, a.street, a.city, a.postal, a.courierNote, a.pin ? JSON.stringify(a.pin) : null)),
   ]);
   return getAddresses(ctx);
 }
