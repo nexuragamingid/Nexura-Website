@@ -5,17 +5,30 @@
      data.js holds the same figures as a starting point; the server's latest answer, kept from
      the previous page view, is laid over them here before anything is drawn. */
   const CATALOG_KEY = 'nexura-catalog-v1';
+  // Stock ('in' | 'low' | 'out'): each variant gets its own state, and the product the best of
+  // its variants', so a product is sold out only when every variant is.
+  function applyStock(c) {
+    for (const sp of c.products) {
+      const p = window.NEXURA.products.find((x) => x.id === sp.id);
+      if (!p) continue;
+      const states = sp.variants.length ? sp.variants.map((v) => v.stock) : [sp.stock];
+      p.stock = states.includes('in') ? 'in' : states.includes('low') ? 'low' : 'out';
+      for (const sv of sp.variants) {
+        const colour = (p.colors || []).find((x) => x.id === sv.id);
+        if (colour) colour.stock = sv.stock;
+      }
+    }
+  }
   (() => {
     let c;
     try { c = JSON.parse(localStorage.getItem(CATALOG_KEY)); } catch { return; }
     if (!c || !Array.isArray(c.products)) return;
     const N = window.NEXURA;
+    applyStock(c);
     for (const sp of c.products) {
       const p = N.products.find((x) => x.id === sp.id);
       if (!p) continue;
       p.price = sp.price;
-      const states = sp.variants.length ? sp.variants.map((v) => v.stock) : [sp.stock];
-      p.stock = states.includes('in') ? 'in' : states.includes('low') ? 'low' : 'out';
       for (const sv of sp.variants) {
         const colour = (p.colors || []).find((x) => x.id === sv.id);
         if (!colour) continue;
@@ -292,8 +305,14 @@
   // What the page was drawn with came from the copy; if the server says otherwise (signed out
   // elsewhere, session ended), draw again from the truth.
   account.refresh().then((changed) => { if (changed) location.reload(); });
-  // The catalogue for the next page view (see the top of this file).
-  api('GET', 'catalog').then((res) => { if (res.ok) storage.set(CATALOG_KEY, res.data); });
+  // The catalogue for the next page view (see the top of this file). Stock is the one part an
+  // open page takes at once: a variant that sold out since the last visit must not look buyable.
+  const stockListeners = [];
+  api('GET', 'catalog').then((res) => {
+    if (!res.ok) return;
+    storage.set(CATALOG_KEY, res.data);
+    if (Array.isArray(res.data.products)) { applyStock(res.data); stockListeners.forEach((fn) => fn()); }
+  });
 
   // An order as the server gives it, in the shape the pages draw (photo, variant line and
   // courier name come from data.js; every figure is the server's).
@@ -1336,6 +1355,7 @@
         const p = byId[id];
         if (!p || p.stock === 'out') return;
         const color = colorOf(p, colorId);
+        if (color && color.stock === 'out') return;
         const it = { id, color: color ? color.id : null, qty: Math.min(99, qty), checked: true, phone };
         const existing = items.find((x) => keyOf(x) === keyOf(it));
         if (existing) { existing.qty = Math.min(99, existing.qty + qty); existing.checked = true; }
@@ -2300,7 +2320,14 @@
     const params = new URLSearchParams(location.search);
     const out = p.stock === 'out';
     const variants = p.colors || [];
-    const state = { color: colorOf(p, params.get('varian'))?.id || null, qty: 1 };
+    // A sold-out variant is never the starting pick: the one the link asks for if it can be
+    // bought, else the first that can (or simply the first, when the whole product is out).
+    const variantOut = (id) => !!id && colorOf(p, id).stock === 'out';
+    const firstAvailable = () => (variants.find((c) => c.stock !== 'out') || variants[0] || {}).id || null;
+    const asked = colorOf(p, params.get('varian'))?.id || null;
+    const state = { color: asked && !variantOut(asked) ? asked : firstAvailable(), qty: 1 };
+    // What cannot be bought right now: the whole product, or the variant picked.
+    const unavailable = () => p.stock === 'out' || variantOut(state.color);
     const behavior = () => (reducedMotion.matches ? 'auto' : 'smooth');
     const num = (n) => new Intl.NumberFormat('id-ID').format(n);
     // Gallery photos are JPG only (see `gallery` in data.js), unlike the WebP card images.
@@ -2325,10 +2352,8 @@
       stockBadge.textContent = STOCK.badge;
       stockBadge.classList.add(`badge--${p.stock}`);
     }
+    // The line by the quantity follows the variant picked (see sync).
     const stockNote = $('[data-pdp-stock-note]', pdp);
-    stockNote.textContent = STOCK.note;
-    stockNote.hidden = !STOCK.note;
-    stockNote.classList.add(`pdp-stock--${p.stock}`);
 
     /* Rating line: only what is known. A missing figure drops out rather than showing a zero. */
     const ratingBits = [];
@@ -2347,19 +2372,26 @@
        a photo (FrostByte's variant shot), a photo would not tell them apart, so the swatch stays. */
     const optBox = $('[data-variant-opts]', pdp);
     const photoOpts = variants.length > 1 && new Set(variants.map((c) => c.image)).size === variants.length;
-    if (variants.length) {
-      $('[data-pdp-variants]', pdp).hidden = false;
-      $('[data-variant-label]', pdp).textContent = variantLabel(p);
+    // A sold-out variant stays in the row, marked Habis, with its radio disabled: it cannot be
+    // picked by pointer or keyboard. Drawn again when fresher stock arrives (see stockListeners).
+    const renderOpts = () => {
       optBox.innerHTML = variants.map((c) => {
         const mark = photoOpts ? `<img class="opt__thumb" src="${galleryImg(c.image, 160)}" alt="" width="160" height="160" loading="lazy" decoding="async">`
           : c.swatch ? `<span class="opt__swatch" style="background:${c.swatch}"></span>` : '';
+        const gone = c.stock === 'out';
         return `
-        <label class="opt${photoOpts ? ' opt--photo' : c.swatch ? '' : ' opt--text'}">
-          <input type="radio" name="varian" value="${escapeHtml(c.id)}"${c.id === state.color ? ' checked' : ''}>
+        <label class="opt${photoOpts ? ' opt--photo' : c.swatch ? '' : ' opt--text'}${gone ? ' is-out' : ''}">
+          <input type="radio" name="varian" value="${escapeHtml(c.id)}"${c.id === state.color ? ' checked' : ''}${gone ? ' disabled' : ''}>
           ${mark}
           <span>${escapeHtml(c.label)}</span>
+          ${gone ? '<span class="opt__out">Habis</span>' : ''}
         </label>`;
       }).join('');
+    };
+    if (variants.length) {
+      $('[data-pdp-variants]', pdp).hidden = false;
+      $('[data-variant-label]', pdp).textContent = variantLabel(p);
+      renderOpts();
     }
 
     /* Gallery: a scroll-snap track like the hero, so it swipes on touch and scrolls with the
@@ -2462,8 +2494,16 @@
       if (shot) sheetThumb.src = galleryImg(shot, 160);
       subtotal.textContent = rupiah(price * state.qty);
       qtyOut.textContent = state.qty;
-      dec.disabled = out || state.qty <= 1;
-      inc.disabled = out || state.qty >= 99;
+      const gone = unavailable();
+      dec.disabled = gone || state.qty <= 1;
+      inc.disabled = gone || state.qty >= 99;
+      $$('[data-add-cart], [data-buy-now]', pdp).forEach((b) => { b.disabled = gone; });
+      // Stock speaks only when it is news, for the variant picked: its last units, or none.
+      const stock = p.stock === 'out' ? 'out' : (c && c.stock) || p.stock;
+      const note = stock === 'out' ? (p.stock === 'out' ? 'Stok habis' : `${c.label} lagi habis. Pilih yang lain, ya.`) : stock === 'low' ? 'Stok terakhir' : '';
+      stockNote.textContent = note;
+      stockNote.hidden = !note;
+      stockNote.className = `pdp-stock${note ? ` pdp-stock--${stock}` : ''}`;
       $$('[data-variant-current]', pdp).forEach((el) => { el.textContent = c ? c.label : ''; });
     }
 
@@ -2473,8 +2513,10 @@
       history.replaceState(null, '', `${location.pathname}?${q}${location.hash}`);
     };
 
+    let picked = false; // the buyer chose a variant themselves on this page
     optBox.addEventListener('change', (e) => {
       const before = priceOf(p, state.color);
+      picked = true;
       state.color = e.target.value;
       sync();
       syncUrl();
@@ -2512,6 +2554,7 @@
     }
 
     const addToCart = (then) => {
+      if (unavailable()) return;
       const phone = p.phoneModel ? phoneInput.value.trim().replace(/\s+/g, ' ') : '';
       if (p.phoneModel && !phone) {
         setPhoneError(true);
@@ -2599,6 +2642,20 @@
     $$('[data-add-cart]', pdp).forEach((b) => b.addEventListener('click', () => addToCart()));
     // Beli Sekarang adds the item and goes straight on to checkout.
     $$('[data-buy-now]', pdp).forEach((b) => b.addEventListener('click', () => addToCart(CHECKOUT_PAGE)));
+
+    /* Fresher stock arrived while the page is open. The variants are drawn again; a starting
+       pick that turns out to be sold out moves to the first that is not. A variant the buyer
+       picked themselves stays picked, with the buttons off and the line by the quantity saying why. */
+    stockListeners.push(() => {
+      if (!variants.length) { sync(); return; }
+      const focused = optBox.contains(document.activeElement);
+      const moved = !picked && variantOut(state.color) && firstAvailable() !== state.color;
+      if (moved) state.color = firstAvailable();
+      renderOpts();
+      sync();
+      if (moved) { syncUrl(); const i = colorShot(); if (i >= 0) goTo(i, false); }
+      if (focused) ($('input:checked:not(:disabled)', optBox) || $('input:not(:disabled)', optBox))?.focus();
+    });
 
     const chat = $('[data-pdp-chat]', pdp);
     if (store && store.whatsapp) {

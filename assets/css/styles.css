@@ -1726,6 +1726,11 @@ legend.pdp-field__label { padding-bottom: var(--s-2); }
 .opt:hover { background: var(--ink-800); border-color: #664878; color: var(--text); }
 .opt:has(input:checked) { background: rgba(142, 72, 196, .18); border-color: var(--violet-400); box-shadow: inset 0 0 0 1px var(--violet-400); color: var(--text); }
 .opt:has(input:focus-visible) { outline: 2px solid var(--violet-400); outline-offset: 2px; }
+/* A sold-out variant: greyed as a disabled button is, marked Habis, and not pickable. */
+.opt.is-out, .opt.is-out:hover { background: var(--disabled-bg); border-color: transparent; box-shadow: none; color: var(--disabled-fg); cursor: not-allowed; }
+.opt.is-out input { cursor: not-allowed; }
+.opt.is-out .opt__swatch, .opt.is-out .opt__thumb { opacity: .45; }
+.opt__out { font-size: var(--fs-2xs); font-weight: 500; }
 
 .pdp-req {
   margin-left: var(--s-1); padding: 1px 6px; border-radius: 4px; vertical-align: 1px;

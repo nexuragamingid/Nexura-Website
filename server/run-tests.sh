@@ -55,6 +55,7 @@ if [ "${1:-}" = "pages" ]; then
   npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
   node test/account-pages.mjs "$BASE" "$2"
   node test/shop-pages.mjs "$BASE" "$2"
+  node test/variant-pages.mjs "$BASE" "$2"
   node test/shots.mjs "$BASE" "$2"
   start_server "$GATEWAY_VARS"
   npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
