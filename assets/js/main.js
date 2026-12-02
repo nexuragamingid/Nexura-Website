@@ -1408,7 +1408,10 @@
     const badge = $('[data-cart-badge]');
     const trigger = $('[data-cart-open]');
 
-    const load = () => (storage.get(KEY) || []).filter((it) => byId[it.id] && byId[it.id].stock !== 'out' && it.qty > 0)
+    // A line whose product (or variant) has sold out stays in the cart: it is shown, marked as
+    // unavailable, and left out of what can be ordered (see `available`). Dropping it without a
+    // word left a buyer with an empty checkout and no reason.
+    const load = () => (storage.get(KEY) || []).filter((it) => byId[it.id] && it.qty > 0)
       .map((it) => ({ id: it.id, color: colorOf(byId[it.id], it.color)?.id || null, qty: Math.min(99, it.qty | 0), checked: it.checked !== false, phone: it.phone || '' }));
     let items = load();
     // The cart page draws the same items; it re-renders whenever anything here changes them.
@@ -1417,6 +1420,8 @@
 
     // The same sheet cut for two different phones is two lines, not one line of two.
     const keyOf = (it) => `${it.id}:${it.color || ''}:${(it.phone || '').toLowerCase()}`;
+    // Whether a line can be bought right now, by the latest stock heard from the server.
+    const available = (it) => { const p = byId[it.id]; const c = colorOf(p, it.color); return p.stock !== 'out' && !(c && c.stock === 'out'); };
     const count = () => items.reduce((n, it) => n + it.qty, 0);
     const label = (it) => { const p = byId[it.id]; const c = colorOf(p, it.color); return c ? `${p.short} ${c.label}` : p.short; };
     const save = () => { storage.set(KEY, items); notify(); };
@@ -1451,7 +1456,7 @@
 
     return {
       list: () => items,
-      keyOf, label,
+      keyOf, label, available,
       // The cart page edits by handing back a whole new list (also how its undo restores one).
       set(next) { items = next; save(); render(); },
       onChange(fn) { listeners.push(fn); },
@@ -1514,7 +1519,7 @@
     const promoSheet = $('[data-promo-sheet]', cartPage);
     const promoScrim = $('[data-promo-scrim]', cartPage);
     const promoToggle = $('[data-promo-toggle]', cartPage);
-    const { keyOf, label } = cart;
+    const { keyOf, label, available } = cart;
     const lineUrl = (it) => detailUrl(byId[it.id]) + (it.color ? `&varian=${encodeURIComponent(it.color)}` : '');
     let undo = null;
     let undoTimer;
@@ -1525,10 +1530,13 @@
       const price = priceOf(p, it.color);
       const was = wasOf(p, it.color);
       const name = escapeHtml(label(it));
+      // Sold out since it was put in the cart: shown dimmed and marked, cannot be ticked or
+      // counted, and carries its own Hapus (the line cannot be ticked for "Hapus" above the list).
+      const gone = !available(it);
       return `
-        <li class="cp-item${it.checked ? '' : ' is-unchecked'}" data-key="${escapeHtml(keyOf(it))}">
+        <li class="cp-item${it.checked && !gone ? '' : ' is-unchecked'}${gone ? ' is-out' : ''}" data-key="${escapeHtml(keyOf(it))}">
           <label class="cart-item__check cp-item__check">
-            <input type="checkbox" ${it.checked ? 'checked' : ''} aria-label="Pilih ${name}" data-act="check">
+            <input type="checkbox" ${it.checked && !gone ? 'checked' : ''}${gone ? ' disabled' : ''} aria-label="Pilih ${name}" data-act="check">
             <span class="cart-item__box">${icon('check')}</span>
           </label>
           <a class="cp-item__thumb" href="${lineUrl(it)}" tabindex="-1" aria-hidden="true">
@@ -1539,7 +1547,8 @@
             <a class="cp-item__name" href="${lineUrl(it)}">${escapeHtml(p.name)}</a>
             <p class="cp-item__variant">${c ? `${variantLabel(p)}: ${escapeHtml(c.label)}` : escapeHtml(categories[p.category])}</p>
             ${it.phone ? `<p class="cp-item__variant">Tipe HP: ${escapeHtml(it.phone)}</p>` : ''}
-            ${p.stock === 'low' ? '<p class="cp-item__stock">Stok terakhir</p>' : ''}
+            ${gone ? '<p class="cp-item__gone" data-cp-gone><span class="badge badge--out">Stok habis</span> <span>Nggak ikut dipesan.</span> <button class="link-btn" type="button" data-act="remove">Hapus</button></p>'
+              : p.stock === 'low' ? '<p class="cp-item__stock">Stok terakhir</p>' : ''}
           </div>
           <p class="cp-item__price">
             <span class="price">${rupiah(price)}</span>
@@ -1549,17 +1558,19 @@
           <div class="cp-item__actions">
             ${it.qty > 1 ? `<p class="cp-item__sub">Subtotal <strong class="price">${rupiah(price * it.qty)}</strong></p>` : ''}
             <div class="stepper" role="group" aria-label="Jumlah ${name}">
-              <button type="button" aria-label="Kurangi" data-act="dec" ${it.qty <= 1 ? 'disabled' : ''}>${icon('minus')}</button>
+              <button type="button" aria-label="Kurangi" data-act="dec" ${gone || it.qty <= 1 ? 'disabled' : ''}>${icon('minus')}</button>
               <output aria-live="polite">${it.qty}</output>
-              <button type="button" aria-label="Tambah" data-act="inc" ${it.qty >= 99 ? 'disabled' : ''}>${icon('plus')}</button>
+              <button type="button" aria-label="Tambah" data-act="inc" ${gone || it.qty >= 99 ? 'disabled' : ''}>${icon('plus')}</button>
             </div>
           </div>
         </li>`;
     }
 
-    // Everything here counts the ticked lines only: what "Beli" would actually buy.
+    // Everything here counts the ticked lines only: what "Beli" would actually buy. A sold-out
+    // line is never one of them, whatever its tick was before it sold out.
+    const chosen = (it) => it.checked && available(it);
     function totals() {
-      return cart.list().filter((it) => it.checked).reduce((t, it) => {
+      return cart.list().filter(chosen).reduce((t, it) => {
         const p = byId[it.id];
         const price = priceOf(p, it.color);
         const was = wasOf(p, it.color) || price;
@@ -1587,9 +1598,11 @@
       emptyEl.hidden = items.length > 0;
       list.innerHTML = items.map(rowHTML).join('');
 
-      const ticked = items.filter((it) => it.checked).length;
-      all.checked = items.length > 0 && ticked === items.length;
-      all.indeterminate = ticked > 0 && ticked < items.length;
+      const ticked = items.filter(chosen).length;
+      const can = items.filter(available).length;
+      all.checked = can > 0 && ticked === can;
+      all.indeterminate = ticked > 0 && ticked < can;
+      all.disabled = can === 0;
       lines.textContent = items.length;
       clearBtn.hidden = ticked === 0;
 
@@ -1646,6 +1659,7 @@
       if (!btn || btn.dataset.act === 'check') return;
       const key = btn.closest('.cp-item').dataset.key;
       const act = btn.dataset.act;
+      if (act === 'remove') { removeWhere((it) => keyOf(it) === key, (r) => `${label(r[0])} dihapus dari keranjang.`); return; }
       const next = cart.list().map((it) => (keyOf(it) !== key ? it
         : { ...it, qty: act === 'inc' ? Math.min(99, it.qty + 1) : Math.max(1, it.qty - 1) }));
       cart.set(next);
@@ -1667,7 +1681,7 @@
       announce(`${all.checked ? 'Semua produk dipilih' : 'Semua pilihan dilepas'}. Total ${rupiah(totals().total)}.`);
     });
 
-    clearBtn.addEventListener('click', () => removeWhere((it) => it.checked,
+    clearBtn.addEventListener('click', () => removeWhere(chosen,
       (r) => `${r.length} produk dihapus dari keranjang.`));
 
     $('[data-undo-btn]', cartPage).addEventListener('click', () => {
@@ -1683,6 +1697,7 @@
     payBtn.addEventListener('click', () => { location.href = CHECKOUT_PAGE; });
 
     cart.onChange(render);
+    stockListeners.push(render); // fresher stock from the server: a line may have sold out, or come back
     render();
   }
 
@@ -1742,7 +1757,22 @@
       return `Estimasi tiba ${a.getMonth() === b.getMonth() ? a.getDate() : dayFmt.format(a)} - ${dayFmt.format(b)}`;
     }
 
-    const lines = () => cart.list().filter((it) => it.checked);
+    // What was ticked in the cart, and of that what can be bought right now. A line that has
+    // sold out is still listed (marked, so the buyer sees why it is not in the bill) but is
+    // never priced or sent with the order.
+    const picked = () => cart.list().filter((it) => it.checked);
+    // The buyer's own unpaid order for exactly these lines (they stepped back from the payment
+    // page): it is what holds the stock, so its lines are not "sold out" to this buyer, and
+    // Bayar Sekarang goes back to it (the server matches the rest: courier, promo, address).
+    const lineKey = (it) => `${cart.keyOf(it)}x${it.qty}`;
+    const heldSame = () => {
+      const o = storage.get(ORDER_KEY);
+      if (!o || o.paid || o.status !== 'pending' || !(o.expires > serverNow() + 60 * 1000) || !Array.isArray(o.items)) return false;
+      const want = picked().map(lineKey);
+      return want.length === o.items.length && o.items.every((it, i) => lineKey(it) === want[i]);
+    };
+    const buyable = (it) => cart.available(it) || heldSame();
+    const lines = () => picked().filter(buyable);
     function totals() {
       const t = lines().reduce((t, it) => {
         const p = byId[it.id];
@@ -1764,8 +1794,9 @@
       const price = priceOf(p, it.color);
       const was = wasOf(p, it.color);
       const meta = [c ? `${variantLabel(p)}: ${escapeHtml(c.label)}` : escapeHtml(categories[p.category]), it.phone ? `Tipe HP: ${escapeHtml(it.phone)}` : ''].filter(Boolean);
+      const gone = !buyable(it);
       return `
-        <li class="co-item">
+        <li class="co-item${gone ? ' is-out' : ''}">
           <span class="co-item__thumb">
             <img src="${img(imageOf(p, it.color), 160)}" alt="" width="160" height="160" decoding="async">
             ${was ? `<span class="co-item__off" aria-hidden="true">-${Math.round((1 - price / was) * 100)}%</span>` : ''}
@@ -1773,6 +1804,7 @@
           <div class="co-item__info">
             <p class="co-item__name">${escapeHtml(p.name)}</p>
             <p class="co-item__variant">${meta.join(' · ')}</p>
+            ${gone ? '<p class="co-item__variant" data-co-gone><span class="badge badge--out">Stok habis</span> Nggak ikut dipesan</p>' : ''}
           </div>
           <p class="co-item__price">
             <span class="price">${it.qty} x ${rupiah(price)}</span>
@@ -1797,11 +1829,25 @@
       $('[data-co-ins-fee]', coPage).textContent = rupiah(Math.max(cfg.insurance.min, Math.ceil(t.goods * cfg.insurance.rate / 100) * 100));
     }
 
+    // Said under the list when something ticked has sold out; with nothing left to buy the pay
+    // button is off as well.
+    const goneNote = document.createElement('p');
+    goneNote.className = 'co-gone-note';
+    goneNote.dataset.coGoneNote = '';
+    goneNote.setAttribute('role', 'status');
+    goneNote.hidden = true;
+    itemsEl.after(goneNote);
     function render() {
-      const list = lines();
+      const list = picked();
+      const can = lines().length;
       filled.hidden = !list.length;
       emptyEl.hidden = list.length > 0;
       itemsEl.innerHTML = list.map(itemHTML).join('');
+      goneNote.hidden = can === list.length;
+      goneNote.textContent = can
+        ? 'Produk yang stoknya habis nggak ikut dipesan.'
+        : 'Produk yang kamu pilih lagi habis, jadi belum bisa dibayar. Stok yang ditahan pesanan yang belum dibayar balik lagi dalam beberapa menit. Coba lagi sebentar, ya.';
+      $('[data-co-submit]', coPage).disabled = !can;
       renderTotals();
     }
 
@@ -2181,7 +2227,7 @@
       }
       // TODO: only QRIS has a payment page so far; the e-wallets stop here until the gateway
       // is connected (PRD 16).
-      if (prefs.pay !== 'qris') return;
+      if (prefs.pay !== 'qris' || !lines().length) return;
       // The order is made by the server, which prices it from its own catalogue and holds the
       // stock; what comes back (number, totals, deadline) is what the payment page shows.
       // TODO: the QR on the payment page is still a placeholder until the gateway is connected.
@@ -2195,8 +2241,11 @@
         ...(prefs.promo ? { promo: prefs.promo } : {}),
         address: { name: address.name, phone: address.phone, street: address.street, city: address.city, postal: address.postal },
         ...(isGuest ? { email: guestEmail } : {}),
+        // If this exact purchase is already waiting for payment (the buyer stepped back from the
+        // payment page), the server answers with that order instead of making a second one.
+        resume: true,
       });
-      btn.disabled = false;
+      btn.disabled = !lines().length;
       btn.removeAttribute('aria-busy');
       if (!res.ok) {
         const p = byId[res.data.id];
@@ -2213,6 +2262,8 @@
         );
         return;
       }
+      // Either a new order, or (pressing Bayar Sekarang again after stepping back from the
+      // payment page) the unpaid one the server already holds for exactly this purchase.
       storage.set(ORDER_KEY, localOrder(res.data.order));
       location.href = PAY_PAGE;
     });
@@ -2222,6 +2273,7 @@
     renderPayments();
     renderPromo();
     cart.onChange(render);
+    stockListeners.push(render); // a line may have sold out (or come back) since the last page view
     render();
   }
 
@@ -2357,8 +2409,9 @@
         renewBtn.hidden = false;
       }
 
-      // An order past its window has given its stock back, so it cannot simply be reopened:
-      // checkout makes a new one (the cart still holds the items).
+      // An order past its window cannot simply be reopened: checkout makes a new one (the cart
+      // still holds the items). Its stock goes back on the shelf a few minutes after the window,
+      // so until then the last unit shows on checkout as Stok habis, with the reason.
       renewBtn.addEventListener('click', () => { location.href = CHECKOUT_PAGE; });
 
       // Paid: the order is marked, its lines leave the cart, and Pembayaran Berhasil takes this

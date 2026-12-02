@@ -484,6 +484,26 @@ function orderId() {
   return `NXR-${String(d.getUTCFullYear()).slice(2)}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${tail}`;
 }
 
+/* The buyer's own unpaid order for exactly this request, if one can still be paid: the same
+   lines (product, variant, phone model, quantity, in the same order), courier, insurance choice,
+   payment method, promo, note and address, with at least a minute of its window left (a QR about
+   to run out is no use to go back to). Answers its id, or null. */
+const REUSE_MIN_LEFT = MIN;
+async function sameUnpaidOrder(db, holder, body, addr, note, now) {
+  if (!Array.isArray(body.items) || !body.items.length || body.items.length > MAX_LINES) return null;
+  const { results } = await db.prepare("SELECT * FROM orders WHERE holder = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC").bind(holder, now + REUSE_MIN_LEFT).all();
+  const promo = body.promo ? String(body.promo).trim().toUpperCase() : null;
+  const lineKey = (id, variant, model, qty) => JSON.stringify([id, variant || null, model ? str(model) : null, qty]);
+  const wanted = body.items.map((it) => (it && typeof it === 'object' ? lineKey(it.id, it.variant, it.phoneModel, it.qty) : '')).join('|');
+  for (const o of results) {
+    if (o.courier_id !== body.courier || o.pay_method !== body.pay || (o.promo_code || null) !== promo || (o.insurance > 0) !== (body.insured === true) || o.note !== note) continue;
+    if (o.addr_name !== addr.name || o.addr_phone !== addr.phone || o.addr_street !== addr.street || o.addr_city !== addr.city || o.addr_postal !== addr.postal) continue;
+    const { results: lines } = await db.prepare('SELECT product_id, variant_id, phone_model, qty FROM order_items WHERE order_id = ? ORDER BY line').bind(o.id).all();
+    if (lines.map((l) => lineKey(l.product_id, l.variant_id, l.phone_model, l.qty)).join('|') === wanted) return o.id;
+  }
+  return null;
+}
+
 async function createOrder(ctx) {
   // The real shop never makes an order it cannot take payment for (elsewhere, without a
   // gateway, the payment page shows a placeholder QR for practice).
@@ -491,16 +511,26 @@ async function createOrder(ctx) {
   const body = await readBody(ctx.request);
   await limit(ctx.db, `order:${ctx.ip}`, 20, HOUR);
   await releaseExpired(ctx.db);
+  const note = str(body.note).slice(0, 200);
+  const now = Date.now();
+  // The same purchase asked for twice (Bayar Sekarang pressed again after stepping back from
+  // the payment page, or a double tap): the buyer gets the order they already have, not a
+  // second one holding the same stock again. Looked for before pricing, since that order may
+  // itself be holding the last unit.
+  // Asked for by the checkout page (`resume: true`); a caller that does not ask always gets a new order.
+  const known = body.resume === true ? await holderOf(ctx) : null;
+  let sentTo = null;
+  try { sentTo = address(body.address); } catch { /* refused further down, after the items, as before */ }
+  const same = known && sentTo ? await sameUnpaidOrder(ctx.db, known, body, sentTo, note, now) : null;
+  if (same) return json(ctx, 200, { order: await readOrder(ctx.db, same, known), existing: true, now: Date.now() });
   const shop = await loadShop(ctx.db);
   const priced = priceOrder(shop, body);
   const addr = address(body.address);
-  const note = str(body.note).slice(0, 200);
   const user = await currentUser(ctx);
   // The gateway wants the buyer's email on every payment: the account's, or the one a guest gives.
   const mail = user ? user.email : email(body.email);
   const holder = await holderOf(ctx, { create: true });
   const id = orderId();
-  const now = Date.now();
   const t = priced.totals;
   // An order holds its stock until it is paid or runs out, so one buyer may have only a few
   // unpaid at once: otherwise stock could be kept off the shelf for free, over and over.

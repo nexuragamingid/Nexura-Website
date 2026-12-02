@@ -63,6 +63,7 @@ if [ "${1:-}" = "pages" ]; then
   node test/variant-pages.mjs "$BASE" "$2"
   node test/address-pages.mjs "$BASE" "$2"
   node test/payment-pages.mjs "$BASE" "$2"
+  node test/reorder-pages.mjs "$BASE" "$2"
   node test/policy-pages.mjs "$BASE" "$2"
   node test/shots.mjs "$BASE" "$2"
   start_server "$GATEWAY_VARS"

@@ -3098,6 +3098,11 @@ body.is-overlay-open .marquee__row { animation-play-state: paused; }
 .cp-item__sub { margin-right: auto; font-size: var(--fs-xs); color: var(--mute); }
 .cp-item__sub .price { color: var(--text); font-size: var(--fs-sm); }
 .cp-item.is-unchecked .cp-item__thumb, .cp-item.is-unchecked .cp-item__info, .cp-item.is-unchecked .cp-item__price { opacity: .55; }
+/* A line that sold out while in the cart: dimmed as an unticked one, with the catalogue's
+   Stok habis badge and its own Hapus (it cannot be ticked). The note stays at full strength. */
+.cp-item.is-out .cp-item__info { opacity: 1; }
+.cp-item.is-out .cp-item__name, .cp-item.is-out .cp-item__variant { opacity: .55; }
+.cp-item__gone { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); margin-top: 2px; font-size: var(--fs-xs); color: var(--mute); }
 /* Phone-only (see the max-width: 599px block): the discount beside the struck price. */
 .cp-item__pct { display: none; }
 
@@ -3286,6 +3291,8 @@ body:has([data-pay-dock]) { padding-bottom: var(--dock-h, 0px); }
 .co-item__variant { font-size: var(--fs-xs); color: var(--faint); line-height: 1.4; }
 .co-item__price { grid-area: price; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); font-size: var(--fs-sm); }
 .co-item__price .price-was { font-size: var(--fs-xs); }
+.co-item.is-out .co-item__thumb, .co-item.is-out .co-item__name, .co-item.is-out .co-item__price { opacity: .55; }
+.co-item.is-out .co-item__price .price { text-decoration: line-through; }
 
 .co-ship { border: 1px solid var(--line-strong); border-radius: var(--r-sm); }
 .co-ship__current {
@@ -4831,4 +4838,6 @@ a.cmp__media:hover { --cut-line: #584066; }
 @media (max-width: 599px) { .font-preview .home .section-head .section-title { font-size: calc(13.4 * var(--cqi)); } }
 
 /* Checkout: why an order could not be placed (out of stock, server unreachable), above Bayar Sekarang */
-.co-trouble { margin: 16px 0; padding: 10px 12px; border: 1px solid rgba(255, 107, 107, .5); border-radius: 10px; color: #ffb3b3; font-size: .875rem; line-height: 1.4; }
+/* .co-gone-note: the same box, under the list of items, for lines that have sold out. */
+.co-trouble, .co-gone-note { margin: 16px 0; padding: 10px 12px; border: 1px solid rgba(255, 107, 107, .5); border-radius: 10px; color: #ffb3b3; font-size: .875rem; line-height: 1.4; }
+.co-order .co-gone-note { margin: 0; } /* the card's own gap spaces it */
