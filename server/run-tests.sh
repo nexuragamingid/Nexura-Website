@@ -67,4 +67,5 @@ if [ "${1:-}" = "pages" ]; then
   start_server "$GATEWAY_VARS"
   npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
   node test/duitku-pages.mjs "$BASE" "$MOCK" "$2"
+  node test/csp-pages.mjs "$BASE"
 fi

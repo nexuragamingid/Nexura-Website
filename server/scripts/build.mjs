@@ -11,7 +11,28 @@ import { seedStatements } from './seed.mjs';
 const here = (p) => new URL(p, import.meta.url);
 const production = process.env.NEXURA_ENV === 'production';
 
+/* What a page may load and run. Scripts: this site's own files only (no inline script, no
+   other origin), so text that slipped past escaping could not run as code. Styles allow inline
+   because the pages position things with style attributes. The rest names each outside source
+   the pages use: Google Fonts, YouTube for the video, and data:/blob: pictures drawn in the
+   page (the QR, the profile photo). */
+const csp = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https://i.ytimg.com",
+  "media-src 'self' blob:",
+  "connect-src 'self'",
+  "frame-src https://www.youtube-nocookie.com",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 writeFileSync(here('../site/_headers'), `/*
+  Content-Security-Policy: ${csp}
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin

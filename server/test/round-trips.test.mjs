@@ -92,7 +92,7 @@ const wrong = await browser()('POST', '/api/auth/login', { email: 'budi@example.
 const unknown = await browser()('POST', '/api/auth/login', { email: 'tidak.ada@example.com', password: 'tebakan' });
 check('a wrong password: 2 trips, no session', wrong.status === 401 && wrong.trips === 2, `${wrong.status}, ${wrong.trips} trips`);
 check('an unknown email: the same answer in the same number of trips', unknown.status === 401 && unknown.data.error === wrong.data.error && unknown.trips === wrong.trips, `${unknown.status}, ${unknown.trips} trips`);
-check('...each noted against both the email and the address it came from', count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'login:mail:budi@example.com'") === 1 && count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'login:ip:local'") === 2);
+check('...each noted against the email-and-address pair and against the address', count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'login:budi@example.com|local'") === 1 && count("SELECT COUNT(*) AS n FROM rate_events WHERE bucket = 'login:ip:local'") === 2);
 for (let i = 0; i < 4; i += 1) await browser()('POST', '/api/auth/login', { email: 'budi@example.com', password: `tebakan-${i}` });
 r = await browser()('POST', '/api/auth/login', { email: 'budi@example.com', password: 'rahasia-budi-1' });
 check('past the limit: cut off in 1 trip, even with the right password', r.status === 429 && r.trips === 1, `${r.status}, ${r.trips} trips`);

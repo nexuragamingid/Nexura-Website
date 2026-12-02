@@ -22,6 +22,7 @@ const MAX_BODY = 20 * 1024;
 const MAX_QTY = 99;
 const MAX_LINES = 30;
 const MAX_ADDRESSES = 10;
+const MAX_UNPAID = 3; // orders one buyer may have waiting for payment at the same time
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 /* ------------------------------ database set-up ------------------------------ */
@@ -105,6 +106,7 @@ function json(ctx, status, body) {
 
 async function readBody(request) {
   if (!(request.headers.get('Content-Type') || '').toLowerCase().startsWith('application/json')) throw new HttpError(415, 'json_only');
+  if (Number(request.headers.get('Content-Length')) > MAX_BODY) throw new HttpError(413, 'too_large'); // turned away before it is read
   const text = await request.text();
   if (text.length > MAX_BODY) throw new HttpError(413, 'too_large');
   let body;
@@ -284,9 +286,11 @@ async function signIn(ctx) {
   const mail = email(body.email);
   const pw = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
   // One trip: both attempt counts and the account. Past a limit the answer is the same whether
-  // or not there is such an account.
+  // or not there is such an account. Wrong guesses are counted per email AND address together,
+  // so someone hammering an account from elsewhere cannot lock its owner out of it.
+  const guesses = `login:${mail}|${ctx.ip}`;
   const [byMail, byIp, found] = await ctx.db.batch([
-    attemptsQuery(ctx.db, `login:mail:${mail}`, 15 * MIN),
+    attemptsQuery(ctx.db, guesses, 15 * MIN),
     attemptsQuery(ctx.db, `login:ip:${ctx.ip}`, 15 * MIN),
     ctx.db.prepare('SELECT * FROM users WHERE email = ?').bind(mail),
   ]);
@@ -295,7 +299,7 @@ async function signIn(ctx) {
   const hash = await hashPassword(pw, user ? user.pw_salt : DUMMY_SALT, user ? user.pw_iter : PBKDF2_ITERATIONS);
   if (!user || !safeEqual(hash, user.pw_hash)) {
     await ctx.db.batch([
-      ctx.db.prepare('INSERT INTO rate_events (bucket, at) VALUES (?, ?)').bind(`login:mail:${mail}`, Date.now()),
+      ctx.db.prepare('INSERT INTO rate_events (bucket, at) VALUES (?, ?)').bind(guesses, Date.now()),
       ctx.db.prepare('INSERT INTO rate_events (bucket, at) VALUES (?, ?)').bind(`login:ip:${ctx.ip}`, Date.now()),
     ]);
     throw new HttpError(401, 'wrong_email_or_password');
@@ -481,6 +485,9 @@ function orderId() {
 }
 
 async function createOrder(ctx) {
+  // The real shop never makes an order it cannot take payment for (elsewhere, without a
+  // gateway, the payment page shows a placeholder QR for practice).
+  if (ctx.env.ENVIRONMENT === 'production' && !duitku.configured(ctx.env)) throw new HttpError(503, 'payment_unavailable');
   const body = await readBody(ctx.request);
   await limit(ctx.db, `order:${ctx.ip}`, 20, HOUR);
   await releaseExpired(ctx.db);
@@ -495,13 +502,14 @@ async function createOrder(ctx) {
   const id = orderId();
   const now = Date.now();
   const t = priced.totals;
+  // An order holds its stock until it is paid or runs out, so one buyer may have only a few
+  // unpaid at once: otherwise stock could be kept off the shelf for free, over and over.
+  const waiting = await ctx.db.prepare("SELECT COUNT(*) AS n FROM orders WHERE holder = ? AND status = 'pending' AND expires_at > ?").bind(holder, now).first();
+  if (waiting.n >= MAX_UNPAID) throw new HttpError(429, 'too_many_unpaid');
   await record(ctx.db, `order:${ctx.ip}`);
   // With the gateway connected, the payment is made there first: no QR, no order. (Should the
   // order then fail to save, the QR is never shown to anyone and simply runs out.)
   let pay = null;
-  // The real shop never makes an order it cannot take payment for (elsewhere, without a
-  // gateway, the payment page shows a placeholder QR for practice).
-  if (ctx.env.ENVIRONMENT === 'production' && !duitku.configured(ctx.env)) throw new HttpError(503, 'payment_unavailable');
   if (duitku.configured(ctx.env)) {
     pay = await duitku.createQris(ctx.env, {
       orderId: id, amount: t.total, minutes: shop.cfg.qrisMinutes, name: addr.name, phone: addr.phone,

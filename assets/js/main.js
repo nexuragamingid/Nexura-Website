@@ -2167,6 +2167,7 @@
         const c = p && res.data.variant ? colorOf(p, res.data.variant) : null;
         coTrouble(
           res.data.error === 'out_of_stock' ? `${p ? p.short : 'Salah satu produk'}${c ? ` ${c.label}` : ''} stoknya nggak cukup. Kurangi jumlahnya atau hapus dari keranjang, ya.`
+            : res.data.error === 'too_many_unpaid' ? 'Kamu masih punya beberapa pesanan yang belum dibayar. Bayar dulu atau tunggu kedaluwarsa, ya.'
             : res.status === 429 ? 'Terlalu banyak pesanan dari sini. Coba lagi nanti, ya.'
             : res.data.error === 'payment_unavailable' ? 'Pembayaran lagi gangguan, pesananmu belum dibuat. Coba lagi sebentar, ya.'
             : res.data.error === 'invalid_field' && res.data.field === 'email' ? 'Emailnya belum benar. Cek lagi di alamat pengiriman, ya.'

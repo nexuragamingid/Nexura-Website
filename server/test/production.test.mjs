@@ -5,7 +5,7 @@ const [BASE] = process.argv.slice(2);
 let failed = 0; let passed = 0;
 const check = (name, ok, detail = '') => { if (ok) { passed += 1; console.log(`  ok    ${name}`); } else { failed += 1; console.log(`  FAIL  ${name} ${detail}`); } };
 const call = async (method, path, body) => { const res = await fetch(BASE + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); let data = null; try { data = await res.json(); } catch { /* none */ } return { status: res.status, data }; };
-const cart = { items: [{ id: 'vortex', variant: 'ungu', qty: 1 }], courier: 'hemat', insured: false, pay: 'qris', address: { name: 'Uji Produksi', phone: '081234567890', street: 'Jl. Uji No. 1', city: 'Tangerang', postal: '15334' } };
+const cart = { items: [{ id: 'vortex', variant: 'ungu', qty: 1 }], courier: 'hemat', insured: false, pay: 'qris', email: 'uji.produksi@example.com', address: { name: 'Uji Produksi', phone: '081234567890', street: 'Jl. Uji No. 1', city: 'Tangerang', postal: '15334' } };
 
 console.log('Production without gateway keys');
 let r = await call('GET', '/api/catalog');

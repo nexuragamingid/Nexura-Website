@@ -157,5 +157,15 @@ tried = (await mock('/__seen')).filter((s) => s.orderId === o.id).map((s) => s.m
 check('...and remembered for the next order', tried.join(',') === 'NQ', tried.join(','));
 await mock('/__mode', {});
 
+console.log('Holding stock without paying');
+const hoarder = browser();
+const hoard = { ...cart('kuning'), email: `penimbun.${stamp}@example.com` };
+const made = [];
+for (let i = 0; i < 4; i += 1) made.push(await hoarder('POST', '/api/orders', hoard));
+check('one buyer can have only three orders waiting for payment', made.slice(0, 3).every((x) => x.status === 201) && made[3].status === 429 && made[3].data.error === 'too_many_unpaid', made.map((x) => x.status).join(','));
+await mock('/__pay', { merchantOrderId: made[0].data.order.id, callback: true });
+r = await hoarder('POST', '/api/orders', hoard);
+check('...and can order again once one of them is paid', r.status === 201, String(r.status));
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
