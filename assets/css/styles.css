@@ -519,11 +519,22 @@ html:has(.search-dialog[open]) { overflow: hidden; }
    zoom-x + zoom x (x - zoom-x) across and Hb - zoom x (Hb - y) down, Hb being the art's
    calc(56.25 * var(--cqw)) or less where the fold caps it (y already moved up by any top trim). */
 @media (min-width: 768px) {
-  .hero__slide { --hb: min(calc(56.25 * var(--cqw)), calc(calc(100 * var(--svh)) - var(--header-h) - var(--bar-h, 0px))); }
+  /* --excess is how much of the art's height the fold cuts away; --top-cut is the part of
+     that taken off the top (the rest goes off the foot), which is also how far the button
+     rides up. */
+  .hero__slide {
+    --hb: min(calc(56.25 * var(--cqw)), calc(calc(100 * var(--svh)) - var(--header-h) - var(--bar-h, 0px)));
+    --excess: max(0px, calc(56.25 * var(--cqw)) - (calc(100 * var(--svh)) - var(--header-h) - var(--bar-h, 0px)));
+    --top-cut: calc(var(--cta-trim) * var(--excess));
+  }
+  /* Slide 1's headline starts 134px (of 1080) down its art. The top gives up at most 94px of
+     that, calc(4.9 * var(--cqw)), so the headline keeps some air above it on any window; a
+     shorter window than that takes the rest off the product floor. */
+  .hero__slide:first-child { --top-cut: min(var(--excess), calc(4.9 * var(--cqw))); }
   .hero__cta {
     display: inline-flex;
     left: calc(var(--zoom-x) + var(--zoom) * (var(--cta-x) - var(--zoom-x)));
-    top: calc(var(--hb) - var(--zoom) * (var(--hb) - (var(--cta-y) - var(--cta-trim) * max(0px, calc(56.25 * var(--cqw)) - (calc(100 * var(--svh)) - var(--header-h) - var(--bar-h, 0px))))));
+    top: calc(var(--hb) - var(--zoom) * (var(--hb) - (var(--cta-y) - var(--top-cut))));
     --btn-h: clamp(52px, calc(4.6 * var(--cqw)), 76px); padding-inline: clamp(28px, calc(3.2 * var(--cqw)), 52px);
     font-size: clamp(1.0625rem, calc(1.45 * var(--cqw)), 1.5rem);
   }
@@ -682,9 +693,9 @@ body.is-overlay-open .hero__dots button[aria-current="true"] .hero__dot-fill { a
   /* FrostSpire's quote bubble sits low (to ~93% down its art), so this slide trims mostly off the
      top instead: at 75% a 1280 x 650 screen still shows the bubble whole; the logo goes first. */
   .hero__slide--frostspire .hero__media img { object-position: 50% 75%; }
-  /* Slide 1 trims entirely off the top: the headline has room above it, the products run off
-     the art's foot. */
-  .hero__slide:first-child .hero__media img { object-position: 50% 100%; }
+  /* Slide 1 trims off the top first, but only as far as the room above its headline
+     (--top-cut, set with the button's position); past that the products run off the art's foot. */
+  .hero__slide:first-child .hero__media img { object-position: 50% calc(-1 * var(--top-cut)); }
   .hero__media::after { display: none; }
   /* Copy column. --hero-left is the indent; --hero-copy-end is a hard right boundary the text
      can never cross. Slide 1's first feature callout starts about 45% across and slide 2's
