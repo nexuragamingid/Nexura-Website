@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS orders (
   pay_method    TEXT NOT NULL,
   promo_code    TEXT,
   note          TEXT NOT NULL DEFAULT '',
+  buyer_email   TEXT NOT NULL DEFAULT '',   -- the account's email, or the one a guest gave at checkout ('' on orders older than this column)
   addr_name     TEXT NOT NULL,
   addr_phone    TEXT NOT NULL,
   addr_street   TEXT NOT NULL,

@@ -9,7 +9,7 @@ await post('/api/auth/signup', { name: 'Admin Nexura', email: 'admin@example.com
 sql("UPDATE users SET is_admin = 1 WHERE email = 'admin@example.com'");
 const ids = [];
 for (const items of [[{ id: 'iceglow', variant: 'pink', qty: 2 }, { id: 'hydrogel-matte', variant: 'case-friendly', qty: 1, phoneModel: 'iPhone 15 Pro' }], [{ id: 'vortex', variant: 'biru', qty: 3 }]]) {
-  const r = await (await post('/api/orders', { items, courier: 'reguler', insured: true, pay: 'qris', note: 'Tolong bubble wrap', address: addr })).json();
+  const r = await (await post('/api/orders', { items, courier: 'reguler', insured: true, pay: 'qris', note: 'Tolong bubble wrap', address: addr, email: 'rina.tamu@example.com' })).json();
   ids.push(r.order.id);
 }
 sql(`UPDATE orders SET status = 'paid', paid_at = 1 WHERE id IN ('${ids.join("','")}')`);
@@ -35,6 +35,7 @@ await page.click('#login button');
 await page.waitForSelector('#order-list article');
 await page.screenshot({ path: `${OUT}/admin-2-orders-phone.png`, fullPage: true });
 const scriptTags = await page.$$eval('#order-list script, #order-list img', (n) => n.length);
+const guestEmailShown = await page.$eval('#order-list article .addr', (n) => n.textContent.includes('rina.tamu@example.com'));
 const paidBefore = await page.$$eval('#order-list article', (n) => n.length);
 await page.type('#order-list article input', 'JNE0012345678');
 await page.click('#order-list article .ship button');
@@ -51,5 +52,6 @@ const firstQty = await page.$eval('#stock-rows tr input', (n) => n.value);
 await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
 await page.screenshot({ path: `${OUT}/admin-3-stock-desktop.png` });
 const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-console.log(JSON.stringify({ wrong, scriptTags, dialogs, rows, firstQty, overflow, errors }));
+console.log(JSON.stringify({ wrong, scriptTags, guestEmailShown, dialogs, rows, firstQty, overflow, errors }));
+if (!guestEmailShown) { console.log('  FAIL  the admin order card shows the email a guest gave'); process.exitCode = 1; }
 await browser.close();

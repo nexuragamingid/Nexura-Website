@@ -30,6 +30,7 @@ const stamp = Date.now();
 const mail = `gita.${stamp}@example.com`;
 const addr = { name: 'Gita Permata', phone: '081234567890', street: 'Jl. Melati No. 5', city: 'Tangerang', postal: '15334' };
 const cart = (variant, qty = 1) => ({ items: [{ id: 'reflex', variant, qty }], courier: 'hemat', insured: false, pay: 'qris', address: addr });
+const guestMail = `tamu.${stamp}@example.com`;
 const gita = browser(); const other = browser(); const guest = browser();
 await gita('POST', '/api/auth/signup', { name: 'Gita Permata', email: mail, phone: '081234567890', password: 'rahasia-gita-1' });
 await other('POST', '/api/auth/signup', { name: 'Orang Lain', email: `lain.${stamp}@example.com`, password: 'rahasia-lain-1' });
@@ -49,9 +50,13 @@ check('an order comes back with its own QR text', typeof o.qr === 'string' && o.
 check('the gateway was asked for exactly the order total', seen.amount === o.totals.total, `${seen.amount} vs ${o.totals.total}`);
 check('...for our payment window, reporting back to our callback address', seen.expiry === 15 && seen.callbackUrl === `${BASE}/api/payments/duitku/callback`, JSON.stringify(seen));
 check('...with the buyer\'s email', seen.email === mail);
-const og = await order(guest, 'kuning');
-seen = (await mock('/__seen')).filter((s) => s.orderId === og.id).pop();
-check('a guest (no email at checkout) is sent under the shop\'s address', seen.email === 'order@nexuragear.com', seen.email);
+const before0 = (await mock('/__seen')).length;
+r = await guest('POST', '/api/orders', cart('kuning'));
+check('a guest without an email: refused before the gateway is asked for anything', r.status === 400 && r.data.field === 'email' && (await mock('/__seen')).length === before0, JSON.stringify(r.data));
+r = await guest('POST', '/api/orders', { ...cart('kuning'), email: guestMail });
+const og = r.data.order;
+seen = (await mock('/__seen')).filter((s) => s.orderId === og?.id).pop();
+check('a guest\'s payment is made with the email they gave at checkout', r.status === 201 && seen.email === guestMail, seen?.email);
 r = await other('GET', `/api/orders/${o.id}`);
 check('nobody else can fetch the QR', r.status === 404);
 

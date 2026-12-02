@@ -348,6 +348,14 @@
             </div>
             <p class="pdp-hint" id="co-phone-hint" data-hint=""></p>
           </div>
+          <!-- Guests only (main.js shows it): a signed-in buyer's order goes under their account's email. -->
+          <div class="pdp-field" data-co-email-field hidden>
+            <div class="co-float">
+              <input class="pdp-input" id="co-email" placeholder=" " name="email" type="email" inputmode="email" autocomplete="email" maxlength="254" aria-describedby="co-email-hint">
+              <label class="co-float__label" for="co-email">Email</label>
+            </div>
+            <p class="pdp-hint" id="co-email-hint" data-hint="Dipakai buat data pembayaran pesananmu."></p>
+          </div>
           <div class="pdp-field">
             <div class="co-float">
               <textarea class="pdp-input co-dialog__area" id="co-street" placeholder=" " name="street" rows="3" autocomplete="street-address" maxlength="200" aria-describedby="co-street-hint"></textarea>
@@ -513,6 +521,6 @@
   <div class="sr-only" aria-live="polite" data-live></div>
 
   <script src="../assets/js/data.js?v=20261111120000"></script>
-  <script src="../assets/js/main.js?v=20261120100000"></script>
+  <script src="../assets/js/main.js?v=20261202160000"></script>
 </body>
 </html>

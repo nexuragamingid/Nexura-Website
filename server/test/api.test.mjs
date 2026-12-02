@@ -37,6 +37,7 @@ const stamp = Date.now();
 const mailA = `ani.${stamp}@example.com`;
 const mailB = `budi.${stamp}@example.com`;
 const addr = { name: 'Ani Wijaya', phone: '081234567890', street: 'Jl. Kemang Raya No. 12', city: 'Jakarta Selatan', postal: '12730' };
+const guestMail = `tamu.${stamp}@example.com`;
 const cartOk = { items: [{ id: 'iceglow', variant: 'ungu', qty: 2 }, { id: 'vortex', variant: 'merah', qty: 1 }], courier: 'reguler', insured: true, pay: 'qris', address: addr };
 
 const ani = browser();
@@ -122,6 +123,14 @@ else check('practice payments do not exist unless switched on locally', r.status
 
 console.log('Guest checkout');
 r = await guest('POST', '/api/orders', cartOk);
+check('a guest must give an email', r.status === 400 && r.data.error === 'invalid_field' && r.data.field === 'email', JSON.stringify(r.data));
+for (const wrong of ['bukan-email', 'a@b', '', 42, `${'x'.repeat(250)}@example.com`]) {
+  r = await guest('POST', '/api/orders', { ...cartOk, email: wrong });
+  check(`...a real one: refused ${JSON.stringify(String(wrong).slice(0, 14))}`, r.status === 400 && r.data.error === 'invalid_field' && r.data.field === 'email', JSON.stringify(r.data));
+}
+r = await guest('GET', '/api/orders');
+check('...and a refused order is not made', r.data.orders.length === 0);
+r = await guest('POST', '/api/orders', { ...cartOk, email: `  ${guestMail.toUpperCase()} ` });
 check('a guest can order', r.status === 201);
 const orderG = r.data.order.id;
 r = await guest('GET', `/api/orders/${orderG}`);
@@ -171,6 +180,12 @@ check('nobody can make themselves admin from the site', r.status === 403);
 sql(`UPDATE users SET is_admin = 1 WHERE email = '${mailA}'`);
 r = await ani('GET', '/api/admin/orders');
 check('an admin sees every order', r.status === 200 && r.data.orders.some((o) => o.id === orderG) && r.data.orders.some((o) => o.id === orderA));
+check('...a guest\'s with the email they gave', r.data.orders.find((o) => o.id === orderG).email === guestMail, r.data.orders.find((o) => o.id === orderG).email);
+check('...an account\'s with the account\'s email', r.data.orders.find((o) => o.id === orderA).email === mailA, r.data.orders.find((o) => o.id === orderA).email);
+r = await budi('POST', '/api/orders', { ...cartOk, email: 'orang.lain@example.com' });
+const orderB = r.data.order?.id;
+r = await ani('GET', '/api/admin/orders');
+check('...whatever email a signed-in buyer\'s browser sends', !!orderB && r.data.orders.find((o) => o.id === orderB).email === mailB, JSON.stringify(r.data.orders.find((o) => o.id === orderB)?.email));
 r = await ani('POST', `/api/admin/orders/${orderA}/ship`, { tracking: 'JNE123456789' });
 check('an unpaid order cannot be shipped', r.status === 409 && r.data.error === 'not_paid');
 sql(`UPDATE orders SET status = 'paid', paid_at = 1 WHERE id = '${orderA}'`); // what the gateway callback will do
@@ -181,7 +196,7 @@ check('a paid order can, and the buyer sees the tracking number', r.data.order.s
 console.log('Stock');
 const qtyOf = async (product, variant) => (await ani('GET', '/api/admin/stock')).data.stock.find((x) => x.product === product && x.variant === variant).qty;
 const stateOf = async (product, variant) => (await stranger('GET', '/api/catalog')).data.products.find((p) => p.id === product).variants.find((v) => v.id === variant).stock;
-const reflex = (variant, qty) => ({ ...cartOk, items: [{ id: 'reflex', variant, qty }] });
+const reflex = (variant, qty) => ({ ...cartOk, email: guestMail, items: [{ id: 'reflex', variant, qty }] });
 r = await ani('PUT', '/api/admin/stock', { items: [{ product: 'reflex', variant: 'kuning', qty: 2 }, { product: 'reflex', variant: 'hijau', qty: 1 }, { product: 'reflex', variant: 'biru', qty: 3 }] });
 check('admin sets the allotment', r.status === 200 && await qtyOf('reflex', 'kuning') === 2);
 r = await ani('PUT', '/api/admin/stock', { items: [{ product: 'reflex', variant: 'kuning', qty: -1 }] });

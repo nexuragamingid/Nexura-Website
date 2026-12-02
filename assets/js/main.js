@@ -1550,6 +1550,7 @@
   if (coPage) {
     const cfg = window.NEXURA.checkout;
     const ADDR_KEY = 'nexura-address-v1';
+    const EMAIL_KEY = 'nexura-guest-email-v1';
     const PREFS_KEY = 'nexura-checkout-v1';
     const filled = $('[data-co-filled]', coPage);
     const emptyEl = $('[data-co-empty]', coPage);
@@ -1579,6 +1580,12 @@
     prefs.promo = promoOf(prefs.promo) || '';
     const savePrefs = () => storage.set(PREFS_KEY, prefs);
     let address = storage.get(ADDR_KEY);
+    // A guest's order needs an email (the payment gateway asks for one); a signed-in buyer's
+    // goes under their account's, so only a guest is asked, in the address dialog.
+    const isGuest = !account.current();
+    let guestEmail = isGuest ? String(storage.get(EMAIL_KEY) || '') : '';
+    const emailValid = (v) => v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+    $('[data-co-email-field]', coPage).hidden = !isGuest;
 
     const dayFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
     const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
@@ -1670,7 +1677,10 @@
       city: (v) => !!v || 'Isi kota atau kabupaten.',
       postal: (v) => /^\d{5}$/.test(v) || 'Kode pos 5 angka.',
       courierNote: () => true, // optional
+      ...(isGuest ? { email: (v) => emailValid(v) || 'Tulis email yang bener, contoh nama@gmail.com.' } : {}),
     };
+    // What is kept as the address; the guest's email is contact data and is kept beside it.
+    const addrNames = Object.keys(rules).filter((name) => name !== 'email');
     function check(name) {
       const el = field(name);
       const ok = rules[name](el.value.trim());
@@ -1806,7 +1816,7 @@
 
     function openAddress() {
       Object.keys(rules).forEach((name) => {
-        field(name).value = address?.[name] ?? '';
+        field(name).value = name === 'email' ? guestEmail : address?.[name] ?? '';
         field(name).closest('.pdp-field').classList.remove('is-invalid');
         field(name).setAttribute('aria-invalid', 'false');
         const hint = $('#' + field(name).getAttribute('aria-describedby'));
@@ -1837,9 +1847,10 @@
       e.preventDefault();
       const bad = Object.keys(rules).filter((name) => !check(name));
       if (bad.length) { field(bad[0]).focus(); return; }
-      address = Object.fromEntries(Object.keys(rules).map((name) => [name, field(name).value.trim().replace(/\s+/g, ' ')]));
+      address = Object.fromEntries(addrNames.map((name) => [name, field(name).value.trim().replace(/\s+/g, ' ')]));
       if (pin) address.pin = pin;
       storage.set(ADDR_KEY, address);
+      if (isGuest) { guestEmail = field('email').value.trim(); storage.set(EMAIL_KEY, guestEmail); }
       renderAddress();
       dialog.close();
       announce('Alamat pengiriman disimpan.');
@@ -1996,6 +2007,13 @@
         $$('[data-co-address-edit]', addrCard).find((b) => b.offsetParent).focus({ preventScroll: true });
         return;
       }
+      // An address saved before guests were asked for an email: the dialog opens on that field.
+      if (isGuest && !emailValid(guestEmail)) {
+        openAddress();
+        check('email');
+        field('email').focus();
+        return;
+      }
       // TODO: only QRIS has a payment page so far; the e-wallets stop here until the gateway
       // is connected (PRD 16).
       if (prefs.pay !== 'qris') return;
@@ -2011,6 +2029,7 @@
         courier: prefs.courier, insured: !!prefs.insured, pay: prefs.pay, note: prefs.note || '',
         ...(prefs.promo ? { promo: prefs.promo } : {}),
         address: { name: address.name, phone: address.phone, street: address.street, city: address.city, postal: address.postal },
+        ...(isGuest ? { email: guestEmail } : {}),
       });
       btn.disabled = false;
       btn.removeAttribute('aria-busy');
@@ -2021,6 +2040,7 @@
           res.data.error === 'out_of_stock' ? `${p ? p.short : 'Salah satu produk'}${c ? ` ${c.label}` : ''} stoknya nggak cukup. Kurangi jumlahnya atau hapus dari keranjang, ya.`
             : res.status === 429 ? 'Terlalu banyak pesanan dari sini. Coba lagi nanti, ya.'
             : res.data.error === 'payment_unavailable' ? 'Pembayaran lagi gangguan, pesananmu belum dibuat. Coba lagi sebentar, ya.'
+            : res.data.error === 'invalid_field' && res.data.field === 'email' ? 'Emailnya belum benar. Cek lagi di alamat pengiriman, ya.'
             : res.data.error === 'invalid_field' && String(res.data.field).startsWith('address') ? 'Alamatnya belum lengkap. Cek lagi nama, nomor HP, dan kode posnya.'
             : res.data.error === 'invalid_field' ? 'Ada isian yang belum benar. Cek lagi keranjang dan tipe HP-nya.'
             : 'Pesanan belum bisa dibuat. Coba lagi sebentar, ya.',

@@ -21,7 +21,29 @@ const buy = async (variant) => {
 };
 
 await go('/');
+// A guest whose address was saved before checkout asked guests for an email.
+await page.evaluate(() => {
+  localStorage.setItem('nexura-cart-v1', JSON.stringify([{ id: 'vortex', color: 'ungu', qty: 1, checked: true, phone: '' }]));
+  localStorage.setItem('nexura-address-v1', JSON.stringify({ name: 'Hana Putri', phone: '081234567890', street: 'Jl. Anggrek No. 9', city: 'Tangerang', postal: '15334' }));
+});
+await go('/checkout/');
+await page.$eval('[data-co-submit]', (b) => b.click());
+await page.waitForSelector('[data-co-dialog][open]', { timeout: 5000 }).catch(() => {});
+const asked = await page.evaluate(() => ({
+  open: document.querySelector('[data-co-dialog]').open, shown: !document.querySelector('[data-co-email-field]').hidden,
+  focus: document.activeElement.id, invalid: document.querySelector('#co-email').getAttribute('aria-invalid'),
+}));
+check('a guest without an email cannot pay: the address dialog opens on the email field', page.url().includes('/checkout/') && asked.open && asked.shown && asked.focus === 'co-email' && asked.invalid === 'true', JSON.stringify(asked));
+await page.type('#co-email', 'bukan-email');
+await page.$eval('[data-co-address-form] [type="submit"]', (b) => b.click());
+check('...and does not accept something that is not an email', await page.$eval('[data-co-dialog]', (d) => d.open) && (await page.$eval('#co-email-hint', (n) => n.textContent)).includes('email'));
+await page.$eval('#co-email', (n) => { n.value = ''; });
+await page.type('#co-email', 'hana.tamu@example.com');
+await page.$eval('[data-co-address-form] [type="submit"]', (b) => b.click());
+check('...a real one is saved with the address', !(await page.$eval('[data-co-dialog]', (d) => d.open)) && (await page.evaluate(() => JSON.parse(localStorage.getItem('nexura-guest-email-v1')))) === 'hana.tamu@example.com');
 let id = await buy('ungu');
+const sent = (await (await fetch(`${MOCK}/__seen`)).json()).filter((s) => s.orderId === id).pop();
+check('...and the payment is made under it', sent?.email === 'hana.tamu@example.com', JSON.stringify(sent));
 const src = await page.$eval('[data-pay-qr]', (i) => i.getAttribute('src'));
 check('the payment page draws the order\'s own QR, not the placeholder', src.startsWith('data:image/png'), src.slice(0, 40));
 await page.addScriptTag({ url: `${BASE}/assets/js/vendor/jsQR.min.js` });

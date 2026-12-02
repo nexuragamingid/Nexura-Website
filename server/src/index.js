@@ -441,6 +441,8 @@ async function createOrder(ctx) {
   const addr = address(body.address);
   const note = str(body.note).slice(0, 200);
   const user = await currentUser(ctx);
+  // The gateway wants the buyer's email on every payment: the account's, or the one a guest gives.
+  const mail = user ? user.email : email(body.email);
   const holder = await holderOf(ctx, { create: true });
   const id = orderId();
   const now = Date.now();
@@ -452,8 +454,7 @@ async function createOrder(ctx) {
   if (duitku.configured(ctx.env)) {
     pay = await duitku.createQris(ctx.env, {
       orderId: id, amount: t.total, minutes: shop.cfg.qrisMinutes, name: addr.name, phone: addr.phone,
-      // A guest gives no email at checkout; the shop's own address stands in for them.
-      email: user ? user.email : (ctx.env.ORDER_EMAIL || 'order@nexuragear.com'),
+      email: mail,
       callbackUrl: `${ctx.url.origin}/api/payments/duitku/callback`,
       returnUrl: `${ctx.url.origin}/pembayaran/?id=${id}`,
       preferred: shop.cfg.duitkuQris,
@@ -470,10 +471,10 @@ async function createOrder(ctx) {
     ...priced.lines.map((l) => ctx.db.prepare('UPDATE stock SET qty = qty - ? WHERE product_id = ? AND variant_id = ?').bind(l.qty, l.product_id, l.variant_id || '')),
     ctx.db.prepare(
       `INSERT INTO orders (id, holder, status, goods, shipping, insurance, discount, total, courier_id, pay_method, promo_code, note,
-                           addr_name, addr_phone, addr_street, addr_city, addr_postal, created_at, expires_at, gateway_ref, qr_string)
-       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                           buyer_email, addr_name, addr_phone, addr_street, addr_city, addr_postal, created_at, expires_at, gateway_ref, qr_string)
+       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, holder, t.goods, t.shipping, t.insurance, t.discount, t.total, priced.courier.id, body.pay, priced.promo ? priced.promo.code : null, note,
-      addr.name, addr.phone, addr.street, addr.city, addr.postal, now, now + shop.cfg.qrisMinutes * MIN, pay ? pay.reference : null, pay ? pay.qr : null),
+      mail, addr.name, addr.phone, addr.street, addr.city, addr.postal, now, now + shop.cfg.qrisMinutes * MIN, pay ? pay.reference : null, pay ? pay.qr : null),
     ...priced.lines.map((l, i) => ctx.db.prepare(
       'INSERT INTO order_items (order_id, line, product_id, variant_id, name, variant, phone_model, qty, unit_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ).bind(id, i, l.product_id, l.variant_id, l.name, l.variant, l.phone_model, l.qty, l.unit_price)),
@@ -689,7 +690,7 @@ async function adminOrders(ctx) {
     ? ctx.db.prepare('SELECT * FROM orders WHERE status = ? ORDER BY created_at DESC LIMIT 200').bind(status)
     : ctx.db.prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 200')).all();
   const orders = [];
-  for (const row of results) orders.push({ ...(await orderView(ctx.db, row)), guest: row.holder.startsWith('g:'), ...(row.flag ? { flag: row.flag } : {}) });
+  for (const row of results) orders.push({ ...(await orderView(ctx.db, row)), email: row.buyer_email, guest: row.holder.startsWith('g:'), ...(row.flag ? { flag: row.flag } : {}) });
   return json(ctx, 200, { orders });
 }
 

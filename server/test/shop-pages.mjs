@@ -43,6 +43,9 @@ await go(page, '/keranjang/');
 await page.screenshot({ path: `${OUT}/toko-1-keranjang.png`, fullPage: true });
 await go(page, '/checkout/');
 await page.screenshot({ path: `${OUT}/toko-2-checkout.png`, fullPage: true });
+await page.$eval('[data-co-address-edit]', (b) => b.click());
+check('a signed-in buyer is not asked for an email (the account has one)', await page.$eval('[data-co-dialog]', (d) => d.open) && await page.$eval('[data-co-email-field]', (n) => n.hidden));
+await page.$eval('[data-co-dialog-close]', (b) => b.click());
 // A buyer edits the prices in their own browser before paying.
 await page.evaluate(() => { window.NEXURA.products.forEach((p) => { p.price = 1; }); window.NEXURA.checkout.couriers.forEach((c) => { c.price = 0; }); });
 await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle0' }), page.$eval('[data-co-submit]', (b) => b.click())]);
