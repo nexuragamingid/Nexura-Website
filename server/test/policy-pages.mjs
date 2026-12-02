@@ -52,6 +52,30 @@ await page.goto(`${BASE}/kebijakan-privasi/`, { waitUntil: 'networkidle0' });
 const privacy = await page.$eval('main', (n) => n.textContent.replace(/\s+/g, ' '));
 check('Kebijakan Privasi states what the site does: hashed passwords, QRIS through Duitku, Cloudflare, both cookies', ['hash', 'Duitku', 'QRIS', 'Cloudflare', 'nx_session', 'nx_guest'].every((w) => privacy.includes(w)));
 
+console.log('What the owner has decided is written in, the rest is still marked');
+const read = async (path) => { await page.goto(`${BASE}/${path}`, { waitUntil: 'networkidle0' }); return page.evaluate(() => ({ text: document.querySelector('main').textContent.replace(/\s+/g, ' '), blanks: [...document.querySelectorAll('.legal__fill')].map((n) => n.textContent.trim()) })); };
+const has = (doc, ...parts) => parts.every((t) => doc.text.includes(t));
+const HOURS = 'setiap hari, 09.00–23.59 WIB';
+const SHIPS_FROM = 'Ruko Bolsena, Jl. Boulevard Bolsena Blok A No. 22, Gading Serpong, Kab. Tangerang, Banten 15810';
+const retur = await read('pengembalian/');
+check('Pengembalian: a complaint within 7 days of the parcel being received', has(retur, 'paling lambat 7 hari sejak paket diterima'), retur.text.slice(600, 900));
+check('...accepted for: items missing, defective, damaged, not as ordered', has(retur, 'Isi paket kurang', 'Barang cacat.', 'Barang rusak.', 'Barang nggak sesuai pesanan.'));
+check('...not for a change of mind or a wrong choice (colour, model)', has(retur, 'Berubah pikiran, atau salah pilih dari pembeli (misalnya warna atau model), nggak bisa jadi alasan pengembalian'));
+check('...return shipping is on Nexura for an accepted reason', has(retur, 'Ongkos kirim pengembalian ditanggung Nexura kalau pengembaliannya karena salah satu alasan yang diterima di atas (kesalahan dari toko)'));
+check('...no separate product warranty, and no claim of one', has(retur, 'Nggak ada garansi produk terpisah di luar ketentuan pengembalian') && !/bergaransi 1 bulan\b/.test(retur.text.replace(/\[ISI:[^\]]*\]/g, '')));
+check('...complaints are processed in 1–3 working days; customer service hours', has(retur, 'kami proses dalam 1–3 hari kerja', HOURS));
+check('...and 12 things are still open, the contact details among them', retur.blanks.length === 12 && retur.blanks.some((b) => /nomor WhatsApp dan email CS/.test(b)), `${retur.blanks.length}: ${retur.blanks.join(' ')}`);
+const syarat = await read('syarat-ketentuan/');
+check('Syarat & Ketentuan: QRIS only, no cash on delivery', has(syarat, 'hanya lewat QRIS', 'nggak melayani bayar di tempat (COD)'));
+check('...delivery takes about 2–10 days depending on the location; where parcels ship from', has(syarat, 'sekitar 2–10 hari, tergantung lokasi kamu', `Paket dikirim dari ${SHIPS_FROM}`));
+check('...customer service hours; the returns terms in short', has(syarat, HOURS, 'paling lambat 7 hari sejak paket diterima', 'nggak ada garansi produk terpisah'));
+check('...and 14 things are still open, the contact details among them', syarat.blanks.length === 14 && syarat.blanks.some((b) => /nomor WhatsApp dan email CS/.test(b)), `${syarat.blanks.length}`);
+const privasi = await read('kebijakan-privasi/');
+check('Kebijakan Privasi: customer service hours; 9 things still open, the contact for data questions among them', has(privasi, HOURS) && privasi.blanks.length === 9 && privasi.blanks.some((b) => /kontak resmi untuk pertanyaan soal data pribadi/.test(b)), `${privasi.blanks.length}`);
+for (const [name, doc] of [['Pengembalian', retur], ['Syarat & Ketentuan', syarat], ['Kebijakan Privasi', privasi]]) {
+  check(`${name}: the registered address is unchanged, and no law is cited or compliance claimed`, has(doc, 'Ruko Melody 2 Summarecon Serpong MLDD No. 27, Medang, Pagedangan, Kab. Tangerang, Banten 15334') && !/Undang-Undang|\bUU\b|\bPasal\b|Peraturan (Pemerintah|Menteri)|sesuai (dengan )?(hukum|peraturan)|mematuhi/i.test(doc.text.replace(/\[ISI:[^\]]*\]/g, '')));
+}
+
 console.log('Footer links');
 // ...and, beside them, the two help pages, which nothing else on the site linked to.
 const HELP = [['faq/', 'FrequentlyAskedQuestions'], ['hubungi-kami/', 'HubungiKami']];
