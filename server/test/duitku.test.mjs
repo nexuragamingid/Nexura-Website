@@ -132,7 +132,20 @@ await mock('/__mode', {});
 o = await order(gita, 'kuning');
 await mock('/__mode', { down: true });
 r = await callback({ merchantCode: CODE, amount: String(o.totals.total), merchantOrderId: o.id, resultCode: '00', reference: 'LATE1', signature: md5(CODE + o.totals.total + o.id + KEY) });
-check('a signed report is honoured even when the gateway cannot be asked back', r.status === 200 && await statusOf(gita, o.id) === 'paid', String(r.status));
+check('a signed report is not enough while the gateway cannot be asked back', r.status === 503 && await statusOf(gita, o.id) === 'pending', String(r.status));
+await mock('/__mode', {});
+await mock('/__pay', { merchantOrderId: o.id }); // paid at the gateway; its report is the one we just turned away
+const tick = async () => (await fetch(`${BASE}/cdn-cgi/handler/scheduled`)).status; // the every-5-minutes job
+const ticked = await tick();
+check('...the regular check with the gateway settles it a few minutes later', ticked === 200 && await statusOf(gita, o.id) === 'paid', `tick ${ticked}, ${await statusOf(gita, o.id)}`);
+o = await order(gita, 'kuning');
+await tick();
+check('...and leaves an order the gateway says is unpaid alone', await statusOf(gita, o.id) === 'pending');
+sql(`UPDATE orders SET expires_at = 1 WHERE id = '${o.id}'`);
+await gita('GET', '/api/catalog'); // long expired: stock released
+await mock('/__pay', { merchantOrderId: o.id });
+await tick();
+check('an order that ran out hours ago is no longer asked about', await statusOf(gita, o.id) === 'expired');
 
 await mock('/__mode', { only: 'NQ' });
 sql("DELETE FROM settings WHERE key = 'duitkuQris'");

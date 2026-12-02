@@ -621,10 +621,30 @@ async function duitkuCallback(ctx) {
   if (data.resultCode !== '00') return json(ctx, 200, { ok: true }); // a failed payment: the order runs out by itself
   const asked = await duitku.status(ctx.env, order.id);
   if (asked.state === 'pending' || asked.state === 'cancelled') throw new HttpError(409, 'not_paid');
-  if (asked.state === 'paid' && asked.amount !== order.total) throw new HttpError(400, 'amount_mismatch');
-  // 'unknown' (Duitku not answering just now) does not hold up a correctly signed report.
+  // Duitku not answering just now: nothing is settled on the report alone (its result code is
+  // not part of what they sign). The payment is not lost: `reconcile` asks again every few
+  // minutes, and so does the buyer's Cek Status.
+  if (asked.state !== 'paid') throw new HttpError(503, 'gateway_unconfirmed');
+  if (asked.amount !== order.total) throw new HttpError(400, 'amount_mismatch');
   await settlePayment(ctx.db, order.id, data.reference || null);
   return json(ctx, 200, { ok: true });
+}
+
+/* Every few minutes: ask Duitku about each order that is still waiting, or ran out within the
+   last hour, and settle the ones it says are paid in full. This is what catches a payment
+   whose report never reached us or arrived while Duitku could not be asked back. */
+const RECONCILE_WINDOW = HOUR;
+async function reconcile(env) {
+  if (!duitku.configured(env)) return;
+  const { results } = await env.DB.prepare(
+    `SELECT id, total FROM orders
+      WHERE gateway_ref IS NOT NULL AND (status = 'pending' OR (status = 'expired' AND expires_at > ?))
+      ORDER BY created_at LIMIT 25`,
+  ).bind(Date.now() - RECONCILE_WINDOW).all();
+  for (const order of results) {
+    const asked = await duitku.status(env, order.id);
+    if (asked.state === 'paid' && asked.amount === order.total) await settlePayment(env.DB, order.id, asked.reference);
+  }
 }
 
 /* "Cek Status": asks Duitku about the buyer's own order, for the case where their report to
@@ -835,9 +855,11 @@ export default {
     }
   },
 
-  // Every few minutes: return the stock of unpaid orders, forget finished sessions and old attempt records.
+  // Every few minutes: settle payments Duitku knows about and we do not (before anything is
+  // released), return the stock of unpaid orders, forget finished sessions and old attempt records.
   async scheduled(event, env) {
     await ready(env.DB);
+    await reconcile(env);
     await releaseExpired(env.DB);
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Date.now()),
