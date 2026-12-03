@@ -62,13 +62,13 @@ check('Pengembalian: a complaint within 7 days of the parcel being received', ha
 check('...accepted for: items missing, defective, damaged, not as ordered', has(retur, 'Isi paket kurang', 'Barang cacat.', 'Barang rusak.', 'Barang nggak sesuai pesanan.'));
 check('...not for a change of mind or a wrong choice (colour, model)', has(retur, 'Berubah pikiran, atau salah pilih dari pembeli (misalnya warna atau model), nggak bisa jadi alasan pengembalian'));
 check('...return shipping is on Nexura for an accepted reason', has(retur, 'Ongkos kirim pengembalian ditanggung Nexura kalau pengembaliannya karena salah satu alasan yang diterima di atas (kesalahan dari toko)'));
-check('...no separate product warranty, and no claim of one', has(retur, 'Nggak ada garansi produk terpisah di luar ketentuan pengembalian') && !/bergaransi 1 bulan\b/.test(retur.text.replace(/\[ISI:[^\]]*\]/g, '')));
+check('...fan coolers carry a one-month warranty; nothing else has a separate one', has(retur, 'Fan cooler bergaransi 1 bulan sejak paket diterima', 'Produk lain nggak punya garansi terpisah'));
 check('...complaints are processed in 1–3 working days; customer service hours', has(retur, 'kami proses dalam 1–3 hari kerja', HOURS));
 check('...and 12 things are still open, the contact details among them', retur.blanks.length === 12 && retur.blanks.some((b) => /nomor WhatsApp dan email CS/.test(b)), `${retur.blanks.length}: ${retur.blanks.join(' ')}`);
 const syarat = await read('syarat-ketentuan/');
 check('Syarat & Ketentuan: QRIS only, no cash on delivery', has(syarat, 'hanya lewat QRIS', 'nggak melayani bayar di tempat (COD)'));
 check('...delivery takes about 2–10 days depending on the location; where parcels ship from', has(syarat, 'sekitar 2–10 hari, tergantung lokasi kamu', `Paket dikirim dari ${SHIPS_FROM}`));
-check('...customer service hours; the returns terms in short', has(syarat, HOURS, 'paling lambat 7 hari sejak paket diterima', 'nggak ada garansi produk terpisah'));
+check('...customer service hours; the returns terms in short', has(syarat, HOURS, 'paling lambat 7 hari sejak paket diterima', 'fan cooler bergaransi 1 bulan sejak paket diterima'));
 check('...and 14 things are still open, the contact details among them', syarat.blanks.length === 14 && syarat.blanks.some((b) => /nomor WhatsApp dan email CS/.test(b)), `${syarat.blanks.length}`);
 const privasi = await read('kebijakan-privasi/');
 check('Kebijakan Privasi: customer service hours; 9 things still open, the contact for data questions among them', has(privasi, HOURS) && privasi.blanks.length === 9 && privasi.blanks.some((b) => /kontak resmi untuk pertanyaan soal data pribadi/.test(b)), `${privasi.blanks.length}`);

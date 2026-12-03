@@ -810,8 +810,8 @@ window.NEXURA = {
    */
   checkout: {
     couriers: [
-      { id: 'hemat', label: 'Hemat', price: 8000, days: [4, 6] },
-      { id: 'reguler', label: 'Reguler', price: 12000, days: [2, 3] },
+      { id: 'hemat', label: 'Hemat', price: 8000, days: [2, 3] },
+      { id: 'reguler', label: 'Reguler', price: 12000, days: [1, 3] },
       { id: 'express', label: 'Express', price: 22000, days: [1, 1] },
     ],
     insurance: { rate: 0.002, min: 1500 },
