@@ -219,6 +219,16 @@ r = await ani('POST', `/api/admin/orders/${orderA}/ship`, { tracking: 'JNE123456
 r = await ani('GET', `/api/orders/${orderA}`);
 check('a paid order can, and the buyer sees the tracking number', r.data.order.status === 'shipped' && r.data.order.tracking === 'JNE123456789', JSON.stringify(r.data.order.status));
 
+r = await budi('GET', '/api/admin/summary');
+check('the admin summary is for admins only', r.status === 403);
+r = await ani('GET', '/api/admin/summary');
+{
+  const all = (await ani('GET', '/api/admin/orders')).data.orders;
+  const n = (st) => all.filter((o) => o.status === st).length;
+  check('the admin summary counts orders by state', r.status === 200 && r.data.orders.shipped === n('shipped') && r.data.orders.pending === n('pending') && r.data.orders.paid === n('paid') && r.data.orders.shipped >= 1, JSON.stringify(r.data));
+  check('...and reports low and empty stock rows', Number.isInteger(r.data.stock.low) && Number.isInteger(r.data.stock.empty) && r.data.stock.lowAt === 3, JSON.stringify(r.data.stock));
+}
+
 console.log('Stock');
 const qtyOf = async (product, variant) => (await ani('GET', '/api/admin/stock')).data.stock.find((x) => x.product === product && x.variant === variant).qty;
 const stateOf = async (product, variant) => (await stranger('GET', '/api/catalog')).data.products.find((p) => p.id === product).variants.find((v) => v.id === variant).stock;

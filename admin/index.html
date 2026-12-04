@@ -6,109 +6,228 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#0C0310">
 <title>Admin Nexura</title>
+<link rel="icon" type="image/png" sizes="32x32" href="../assets/img/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:opsz,wght@14..32,400..800&display=swap">
 <style>
-  :root { --bg: #0C0310; --panel: #17091F; --line: #2E1B3D; --text: #F4EEFA; --muted: #A894BC; --accent: #9B5CF6; --ok: #3DD68C; --warn: #F2B705; --bad: #FF6B6B; }
+  /* Same tokens as the shop (assets/css/styles.css): plum on near-black, Anton headings, Inter
+     for everything else, square cards. This page is a tool, so it is denser than the shop. */
+  :root {
+    --page: #0C0310; --bar: #1A0B26; --card: #20102D; --raised: #2B1739; --line: #3B2549;
+    --primary: #7C3AB4; --primary-hover: #8E48C4; --grad: linear-gradient(90deg, #6A2E9E, #B33AC6);
+    --neon: #DB4DFF; --text: #FFFFFF; --soft: #EDDFF0; --mute: #CBB1D1; --label: #E4B6F0;
+    --amber: #FFB020; --bad: #FF8A9E; --ok: #5FE0A2;
+    --head: 'Anton', 'Arial Narrow', Impact, sans-serif;
+    --body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
-  header { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
-  header h1 { font-size: 17px; margin: 0; flex: 1; letter-spacing: .02em; }
-  main { max-width: 960px; margin: 0 auto; padding: 16px; }
-  button, input, select { font: inherit; color: inherit; }
-  button { background: var(--accent); border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 600; cursor: pointer; min-height: 44px; }
-  button.quiet { background: transparent; border: 1px solid var(--line); font-weight: 500; }
-  button:disabled { opacity: .5; cursor: default; }
-  input, select { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 44px; width: 100%; }
-  input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; }
-  .field { margin-bottom: 14px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
-  .login { max-width: 380px; margin: 12vh auto 0; }
-  .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
-  .tabs button { background: transparent; border: 1px solid var(--line); font-weight: 500; }
-  .tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); font-weight: 600; }
-  .bar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
-  .bar select { width: auto; }
-  .bar .count { color: var(--muted); margin-left: auto; font-size: 13px; }
-  .order-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-  .order-head strong { font-size: 16px; }
-  .order-head time { color: var(--muted); font-size: 13px; }
-  .pill { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid currentColor; }
-  .pill.pending { color: var(--warn); } .pill.paid { color: var(--ok); } .pill.shipped { color: var(--accent); } .pill.expired, .pill.cancelled { color: var(--muted); }
-  .total { margin-left: auto; font-weight: 700; font-size: 16px; }
-  .items { margin: 12px 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-  .items li { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-  .items .qty { color: var(--muted); min-width: 28px; }
-  .items .name { flex: 1; }
-  .items small { display: block; color: var(--muted); }
-  .addr { color: var(--muted); font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
-  .addr b { color: var(--text); font-weight: 600; }
-  .ship { display: flex; gap: 8px; margin-top: 12px; }
-  .ship input { flex: 1; }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-  th { font-size: 12px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
-  td.qty { width: 110px; } td.qty input { text-align: right; }
-  td small { display: block; color: var(--muted); }
-  tr.changed td { background: rgba(155, 92, 246, .12); }
-  .save { position: sticky; bottom: 0; background: var(--bg); padding: 12px 0; display: flex; gap: 12px; align-items: center; }
-  .msg { font-size: 14px; color: var(--muted); } .msg.bad { color: var(--bad); } .msg.ok { color: var(--ok); }
-  .empty { color: var(--muted); text-align: center; padding: 40px 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--page); color: var(--soft); font: 15px/1.5 var(--body); }
   [hidden] { display: none !important; }
-  @media (max-width: 520px) { .total { margin-left: 0; width: 100%; } .ship { flex-direction: column; } }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--neon); outline-offset: 2px; }
+
+  /* Bar */
+  .bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--bar); border-bottom: 1px solid var(--line); }
+  .bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--grad); }
+  .bar img { height: 22px; width: auto; display: block; }
+  .bar .tag { font: 400 13px/1 var(--head); letter-spacing: .12em; text-transform: uppercase; color: var(--label); padding: 5px 8px; border: 1px solid var(--line); }
+  .bar .who { margin-left: auto; color: var(--mute); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px 16px 96px; }
+
+  /* Controls */
+  .btn { min-height: 44px; padding: 10px 18px; border: 0; border-radius: 8px; background: var(--primary); color: var(--text); font-weight: 700; cursor: pointer; transition: background .15s; }
+  .btn:hover { background: var(--primary-hover); }
+  .btn--go { background: var(--grad); }
+  .btn--quiet { background: transparent; border: 1px solid var(--line); color: var(--soft); font-weight: 500; }
+  .btn--quiet:hover { background: var(--raised); }
+  .btn--quiet[aria-pressed="true"] { background: var(--raised); border-color: var(--primary); color: var(--text); }
+  .btn--small { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  input, select { width: 100%; min-height: 44px; padding: 10px 12px; background: var(--page); border: 1px solid var(--line); border-radius: 8px; color: var(--text); }
+  input::placeholder { color: #9A84A6; }
+  input[aria-invalid="true"] { border-color: var(--bad); }
+  label { display: block; margin: 0 0 6px; font-size: 13px; color: var(--mute); }
+  .field { margin-bottom: 14px; }
+  .msg { margin: 8px 0 0; font-size: 14px; color: var(--mute); }
+  .msg.bad { color: var(--bad); } .msg.ok { color: var(--ok); }
+  .msg:empty { display: none; }
+  .empty { margin: 0; padding: 48px 16px; text-align: center; color: var(--mute); border: 1px dashed var(--line); }
+  h1, h2 { margin: 0; font: 400 26px/1.1 var(--head); letter-spacing: .02em; text-transform: uppercase; color: var(--text); }
+
+  /* Sign-in */
+  .login { max-width: 400px; margin: 10vh auto 0; padding: 24px; background: var(--card); border: 1px solid var(--line); }
+  .login h1 { margin-bottom: 4px; }
+  .login .lead { margin: 0 0 20px; color: var(--mute); font-size: 14px; }
+  .login .btn { width: 100%; }
+
+  /* Numbers at the top. Each one is a button that opens the list it counts. */
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 20px; }
+  .stat { display: block; width: 100%; padding: 14px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 0; cursor: pointer; transition: background .15s, border-color .15s; }
+  .stat:hover { background: var(--raised); }
+  .stat b { display: block; font: 400 34px/1 var(--head); color: var(--text); }
+  .stat span { display: block; margin-top: 6px; font-size: 13px; color: var(--mute); }
+  .stat--todo { border-color: var(--primary); }
+  .stat--todo b { color: #D9A2EE; }
+  .stat--warn b { color: var(--amber); }
+  .stat.is-zero b { color: var(--mute); }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 0; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .tabs button { min-height: 44px; padding: 10px 18px; background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; color: var(--mute); font: 400 17px/1 var(--head); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: #B33AC6; }
+
+  /* Order list tools */
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .tools .search { flex: 1 1 220px; }
+  .tools .count { margin-left: auto; font-size: 13px; color: var(--mute); }
+  .chips { display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips button { flex: none; min-height: 36px; padding: 6px 12px; background: transparent; border: 1px solid var(--line); border-radius: 8px; color: var(--mute); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .chips button[aria-pressed="true"] { background: var(--raised); border-color: var(--primary); color: var(--text); }
+
+  /* One order */
+  .order { margin-bottom: 12px; background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--line); }
+  .order.paid { border-left-color: #B33AC6; }
+  .order.shipped { border-left-color: var(--ok); }
+  .order.pending { border-left-color: var(--amber); }
+  .order-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .order-head strong { font-size: 15px; font-weight: 700; color: var(--text); letter-spacing: .01em; }
+  .order-head time { font-size: 13px; color: var(--mute); }
+  .order-head .total { margin-left: auto; font: 400 20px/1 var(--head); color: var(--text); }
+  .pill { padding: 3px 8px; border-radius: 8px; font-size: 12px; font-weight: 700; background: var(--raised); color: var(--mute); }
+  .pill.pending { color: var(--amber); } .pill.paid { background: var(--primary); color: var(--text); } .pill.shipped { color: var(--ok); }
+  .order-body { display: grid; gap: 14px; padding: 14px; }
+  .order h3 { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--label); }
+  .items { margin: 0; padding: 0; list-style: none; }
+  .items li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .items li:last-child { border-bottom: 0; }
+  .items .qty { flex: none; min-width: 30px; font-weight: 700; color: var(--text); }
+  .items .name { flex: 1; min-width: 0; color: var(--soft); }
+  .items small { display: block; color: var(--mute); }
+  .items .sum { flex: none; color: var(--mute); }
+  .addr { margin: 0; white-space: pre-line; overflow-wrap: anywhere; color: var(--soft); font-size: 14px; }
+  .addr b { color: var(--text); font-weight: 700; }
+  .to-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .to-head h3 { margin: 0; }
+  .meta { margin: 8px 0 0; font-size: 13px; color: var(--mute); overflow-wrap: anywhere; white-space: pre-line; }
+  .alert { margin: 0; padding: 10px 14px; background: rgba(255, 176, 32, .1); border-bottom: 1px solid var(--line); color: var(--amber); font-size: 14px; }
+  .order-foot { padding: 12px 14px; border-top: 1px solid var(--line); background: var(--raised); }
+  .ship { display: flex; gap: 8px; }
+  .ship input { flex: 1; min-width: 0; }
+  .resi { margin: 0; font-size: 14px; color: var(--soft); }
+  .resi b { color: var(--text); letter-spacing: .02em; }
+
+  /* Stock */
+  .note { margin: 0 0 12px; font-size: 14px; color: var(--mute); }
+  .stock-wrap { background: var(--card); border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 10px 12px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }
+  th { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--label); background: var(--raised); }
+  tr.first td { border-top: 2px solid var(--line); }
+  td.prod { font-weight: 700; color: var(--text); }
+  tr:not(.first) td.prod { color: transparent; user-select: none; }
+  td.var small { display: none; color: var(--mute); font-size: 12px; }
+  td.state { width: 1%; white-space: nowrap; }
+  td.qty { width: 160px; }
+  .step { display: flex; align-items: center; gap: 4px; }
+  .step button { flex: none; width: 36px; height: 44px; padding: 0; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; color: var(--soft); font-size: 18px; cursor: pointer; }
+  .step input { min-width: 0; padding: 10px 6px; text-align: center; font-weight: 700; -moz-appearance: textfield; appearance: textfield; }
+  .step input::-webkit-outer-spin-button, .step input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .badge { padding: 3px 8px; border-radius: 8px; font-size: 12px; font-weight: 700; }
+  .badge.low { background: rgba(255, 176, 32, .12); color: var(--amber); }
+  .badge.out { background: rgba(255, 138, 158, .12); color: var(--bad); }
+  tr.changed td { background: rgba(124, 58, 180, .18); }
+  .save { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--bar); border-top: 1px solid var(--line); }
+  .save .msg { margin: 0; flex: 1 1 200px; }
+
+  @media (max-width: 599px) {
+    th.prod, td.prod, th.state { display: none; }
+    td.state { display: none; }
+    td.var small { display: block; }
+    td.qty { width: 150px; }
+    .order-head .total { width: 100%; margin-left: 0; }
+    .ship { flex-direction: column; }
+  }
+  @media (min-width: 600px) {
+    .stats { grid-template-columns: repeat(4, 1fr); }
+    .order-body { grid-template-columns: 1fr 1fr; }
+    .save { position: sticky; margin-top: 12px; border: 1px solid var(--line); }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>Admin Nexura</h1>
-  <button class="quiet" id="logout" hidden>Keluar</button>
+<header class="bar">
+  <img src="../assets/img/logo-nexura.png" alt="Nexura" width="532" height="127">
+  <span class="tag">Admin</span>
+  <span class="who" id="who"></span>
+  <button class="btn btn--quiet btn--small" id="logout" hidden>Keluar</button>
 </header>
 
 <main>
-  <form class="card login" id="login" hidden novalidate>
+  <form class="login" id="login" hidden novalidate>
+    <h1>Masuk Admin</h1>
+    <p class="lead">Khusus tim Nexura. Pakai akun yang sudah dijadikan admin.</p>
     <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="username" required></div>
     <div class="field"><label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required></div>
-    <button type="submit">Masuk</button>
+    <button class="btn btn--go" type="submit">Masuk</button>
     <p class="msg bad" id="login-msg" role="alert"></p>
   </form>
 
-  <p class="empty" id="denied" hidden>Akun ini bukan admin.</p>
+  <p class="empty" id="denied" hidden>Akun ini bukan admin. Keluar, lalu masuk pakai akun admin.</p>
 
   <section id="app" hidden>
+    <div class="stats" id="stats" aria-label="Ringkasan">
+      <button class="stat stat--todo" data-go="paid"><b id="n-paid">–</b><span>Perlu dikirim</span></button>
+      <button class="stat" data-go="pending"><b id="n-pending">–</b><span>Menunggu bayar</span></button>
+      <button class="stat" data-go="shipped"><b id="n-shipped">–</b><span>Sudah dikirim</span></button>
+      <button class="stat stat--warn" data-go="stock"><b id="n-stock">–</b><span>Stok menipis atau habis</span></button>
+    </div>
+
     <div class="tabs" role="tablist">
       <button role="tab" id="tab-orders" aria-selected="true" aria-controls="orders">Pesanan</button>
       <button role="tab" id="tab-stock" aria-selected="false" aria-controls="stock">Stok</button>
     </div>
 
     <div id="orders" role="tabpanel" aria-labelledby="tab-orders">
-      <div class="bar">
-        <label for="filter" style="margin:0">Status</label>
-        <select id="filter">
-          <option value="paid">Sudah dibayar, belum dikirim</option>
-          <option value="pending">Menunggu pembayaran</option>
-          <option value="shipped">Sudah dikirim</option>
-          <option value="expired">Kedaluwarsa</option>
-          <option value="">Semua</option>
-        </select>
-        <button class="quiet" id="refresh">Muat ulang</button>
-        <span class="count" id="order-count"></span>
+      <div class="chips" id="filter" role="group" aria-label="Status pesanan">
+        <button data-status="paid" aria-pressed="true">Perlu dikirim</button>
+        <button data-status="pending" aria-pressed="false">Menunggu bayar</button>
+        <button data-status="shipped" aria-pressed="false">Dikirim</button>
+        <button data-status="expired" aria-pressed="false">Kedaluwarsa</button>
+        <button data-status="" aria-pressed="false">Semua</button>
+      </div>
+      <div class="tools">
+        <input class="search" id="order-search" type="search" placeholder="Cari nomor pesanan, nama, atau HP" aria-label="Cari pesanan">
+        <button class="btn btn--quiet" id="refresh">Muat ulang</button>
+        <span class="count" id="order-count" role="status"></span>
       </div>
       <div id="order-list"></div>
     </div>
 
     <div id="stock" role="tabpanel" aria-labelledby="tab-stock" hidden>
-      <p class="msg">Jatah stok khusus website. Angka turun otomatis saat ada pesanan, dan naik lagi kalau pesanan tidak dibayar dalam 15 menit.</p>
-      <table>
-        <thead><tr><th>Produk</th><th>Varian</th><th style="text-align:right">Jumlah</th></tr></thead>
-        <tbody id="stock-rows"></tbody>
-      </table>
+      <p class="note">Jatah stok khusus website. Angka turun otomatis saat ada pesanan, dan naik lagi kalau pesanan tidak dibayar dalam 15 menit.</p>
+      <div class="tools">
+        <input class="search" id="stock-search" type="search" placeholder="Cari produk atau varian" aria-label="Cari stok">
+        <button class="btn btn--quiet" id="stock-low" aria-pressed="false">Hanya yang menipis</button>
+      </div>
+      <div class="stock-wrap">
+        <table>
+          <thead><tr><th class="prod">Produk</th><th>Varian</th><th class="state">Status</th><th>Jumlah</th></tr></thead>
+          <tbody id="stock-rows"></tbody>
+        </table>
+      </div>
       <div class="save">
-        <button id="save-stock" disabled>Simpan</button>
+        <button class="btn btn--go" id="save-stock" disabled>Simpan</button>
+        <button class="btn btn--quiet" id="undo-stock" hidden>Batalkan</button>
         <span class="msg" id="stock-msg" role="status"></span>
       </div>
     </div>
   </section>
 </main>
 
-<script src="admin.js?v=20261202230000"></script>
+<script src="admin.js?v=20261204170000"></script>
 </body>
 </html>

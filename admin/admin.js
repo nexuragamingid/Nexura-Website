@@ -1,4 +1,4 @@
-/* The admin page (admin/index.html): orders and stock. */
+/* The admin page (admin/index.html): the numbers at the top, orders, and stock. */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -12,8 +12,10 @@
   };
   const rupiah = (n) => 'Rp' + Number(n).toLocaleString('id-ID');
   const when = (ms) => new Date(ms).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const STATUS = { pending: 'Menunggu bayar', paid: 'Dibayar', shipped: 'Dikirim', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' };
+  const STATUS = { pending: 'Menunggu bayar', paid: 'Perlu dikirim', shipped: 'Dikirim', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' };
+  const EMPTY = { paid: 'Nggak ada pesanan yang nunggu dikirim.', pending: 'Nggak ada pesanan yang lagi nunggu dibayar.', shipped: 'Belum ada pesanan yang dikirim.', expired: 'Nggak ada pesanan kedaluwarsa.', '': 'Belum ada pesanan.' };
   const ERRORS = { wrong_email_or_password: 'Email atau password salah.', too_many_attempts: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.', not_paid: 'Pesanan ini belum dibayar.', invalid_field: 'Ada isian yang belum benar.', stock_changed: 'Stok berubah sejak tabel ini dibuka (ada pesanan masuk), jadi belum ada yang disimpan. Tabel sudah dimuat ulang: cek angkanya, lalu isi dan simpan lagi.' };
+  const title = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
 
   async function api(method, path, body) {
     const res = await fetch('../api' + path, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -28,12 +30,14 @@
     $('denied').hidden = view !== 'denied';
     $('app').hidden = view !== 'app';
     $('logout').hidden = view === 'login';
+    if (view === 'login') $('who').textContent = '';
   }
 
   async function start() {
     let me = null;
     try { me = (await api('GET', '/me')).user; } catch { /* treated as signed out */ }
     if (!me) return show('login');
+    $('who').textContent = me.name || me.email;
     if (!me.admin) return show('denied');
     show('app');
     loadOrders();
@@ -50,7 +54,23 @@
   });
   $('logout').addEventListener('click', async () => { try { await api('POST', '/auth/logout', {}); } finally { show('login'); } });
 
+  let lowAt = 3; // a stock row at or under this is "menipis"; the server says the real number
+  /* The numbers at the top. A failure here leaves the dashes: the lists below still work. */
+  async function loadSummary() {
+    try {
+      const s = await api('GET', '/admin/summary');
+      const set = (id, n) => { $(id).textContent = String(n); $(id).parentElement.classList.toggle('is-zero', !n); };
+      set('n-paid', s.orders.paid);
+      set('n-pending', s.orders.pending);
+      set('n-shipped', s.orders.shipped);
+      set('n-stock', s.stock.low + s.stock.empty);
+      lowAt = s.stock.lowAt;
+    } catch { /* kept as it was */ }
+  }
+
   /* Orders */
+  let status = 'paid';
+  let orders = [];
   function orderCard(o) {
     const head = el('div', { class: 'order-head' },
       el('strong', { text: o.id }),
@@ -59,19 +79,32 @@
       el('span', { class: 'total', text: rupiah(o.totals.total) }));
     const items = el('ul', { class: 'items' }, ...o.items.map((it) => el('li', {},
       el('span', { class: 'qty', text: it.qty + '×' }),
-      el('span', { class: 'name', text: it.name }, el('small', { text: [it.variantLabel, it.phoneModel && 'Tipe HP: ' + it.phoneModel].filter(Boolean).join(' · ') })),
-      el('span', { text: rupiah(it.price * it.qty) }))));
-    const addr = el('p', { class: 'addr' },
-      el('b', { text: o.address.name + ' · ' + o.address.phone }),
-      (o.email ? '\n' + o.email : '') +
-      '\n' + o.address.street + ', ' + o.address.city + ' ' + o.address.postal +
-      '\nKurir: ' + o.courier + ' · Bayar: ' + o.pay + (o.note ? '\nCatatan: ' + o.note : '') + (o.tracking ? '\nResi: ' + o.tracking : ''));
-    const card = el('article', { class: 'card' }, head, items, addr);
+      el('span', { class: 'name', text: it.name.split(' | ')[0] }, el('small', { text: [it.variantLabel, it.phoneModel && 'Tipe HP: ' + it.phoneModel].filter(Boolean).join(' · ') })),
+      el('span', { class: 'sum', text: rupiah(it.price * it.qty) }))));
+    const place = o.address.street + ', ' + o.address.city + ' ' + o.address.postal;
+    const addr = el('p', { class: 'addr' }, el('b', { text: o.address.name + ' · ' + o.address.phone }), (o.email ? '\n' + o.email : '') + '\n' + place);
+    const copy = el('button', { class: 'btn btn--quiet btn--small', type: 'button', text: 'Salin alamat' });
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText([o.address.name, o.address.phone, place].join('\n')); copy.textContent = 'Tersalin'; }
+      catch { copy.textContent = 'Gagal menyalin'; }
+      setTimeout(() => { copy.textContent = 'Salin alamat'; }, 1800);
+    });
+    const meta = el('p', { class: 'meta', text: [
+      'Kurir: ' + title(o.courier) + ' (' + rupiah(o.totals.shipping) + ')' + (o.totals.insurance ? ' · Asuransi ' + rupiah(o.totals.insurance) : ''),
+      'Bayar: ' + String(o.pay).toUpperCase() + (o.paid ? ' · lunas ' + when(o.paid) : ''),
+      o.promo && 'Promo: ' + o.promo + ' (−' + rupiah(o.totals.discount) + ')',
+      o.note && 'Catatan: ' + o.note,
+    ].filter(Boolean).join('\n') });
+    const card = el('article', { class: 'order ' + o.status });
+    card.append(head);
     // Paid after its time ran out, when the stock had already gone to someone else.
-    if (o.flag === 'stock_short') card.append(el('p', { class: 'msg bad', text: 'Dibayar setelah waktunya habis dan stoknya sudah terpakai. Hubungi pembeli: kirim kalau barang ada, atau kembalikan uangnya.' }));
+    if (o.flag === 'stock_short') card.append(el('p', { class: 'alert', text: 'Dibayar setelah waktunya habis dan stoknya sudah terpakai. Hubungi pembeli: kirim kalau barang ada, atau kembalikan uangnya.' }));
+    card.append(el('div', { class: 'order-body' },
+      el('div', {}, el('h3', { text: 'Barang' }), items),
+      el('div', {}, el('div', { class: 'to-head' }, el('h3', { text: 'Kirim ke' }), copy), addr, meta)));
     if (o.status === 'paid') {
       const input = el('input', { type: 'text', placeholder: 'Nomor resi', 'aria-label': 'Nomor resi ' + o.id, maxlength: '60' });
-      const btn = el('button', { text: 'Tandai dikirim' });
+      const btn = el('button', { class: 'btn btn--go', text: 'Tandai dikirim' });
       const msg = el('p', { class: 'msg bad', role: 'alert' });
       btn.addEventListener('click', async () => {
         msg.textContent = '';
@@ -79,56 +112,112 @@
         try { await api('POST', '/admin/orders/' + encodeURIComponent(o.id) + '/ship', { tracking: input.value }); loadOrders(); }
         catch (err) { msg.textContent = err.message; btn.disabled = false; }
       });
-      card.append(el('div', { class: 'ship' }, input, btn), msg);
+      card.append(el('div', { class: 'order-foot' }, el('div', { class: 'ship' }, input, btn), msg));
+    } else if (o.tracking) {
+      card.append(el('div', { class: 'order-foot' }, el('p', { class: 'resi' }, 'Resi: ', el('b', { text: o.tracking }), o.shipped ? ' · dikirim ' + when(o.shipped) : '')));
     }
     return card;
   }
 
+  function renderOrders() {
+    const q = $('order-search').value.trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    const shown = !q ? orders : orders.filter((o) => [o.id, o.address.name, o.email, o.tracking].some((v) => String(v || '').toLowerCase().includes(q))
+      || (digits.length >= 4 && String(o.address.phone).replace(/\D/g, '').includes(digits)));
+    $('order-count').textContent = (q ? shown.length + ' dari ' + orders.length : orders.length) + ' pesanan';
+    $('order-list').replaceChildren(...(shown.length ? shown.map(orderCard) : [el('p', { class: 'empty', text: q ? 'Nggak ada yang cocok dengan "' + q + '".' : EMPTY[status] })]));
+  }
+
   async function loadOrders() {
-    const list = $('order-list');
+    loadSummary();
     try {
-      const status = $('filter').value;
-      const { orders } = await api('GET', '/admin/orders' + (status ? '?status=' + status : ''));
-      $('order-count').textContent = orders.length + ' pesanan';
-      list.replaceChildren(...(orders.length ? orders.map(orderCard) : [el('p', { class: 'empty', text: 'Belum ada pesanan di sini.' })]));
+      orders = (await api('GET', '/admin/orders' + (status ? '?status=' + status : ''))).orders;
+      renderOrders();
     } catch (err) {
       if (err.status === 401 || err.status === 403) return start();
-      list.replaceChildren(el('p', { class: 'empty', text: err.message }));
+      $('order-list').replaceChildren(el('p', { class: 'empty', text: err.message }));
     }
   }
-  $('filter').addEventListener('change', loadOrders);
+  function setStatus(next) {
+    status = next;
+    for (const b of $('filter').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.status === status));
+    loadOrders();
+  }
+  $('filter').addEventListener('click', (e) => { const b = e.target.closest('button[data-status]'); if (b) setStatus(b.dataset.status); });
   $('refresh').addEventListener('click', loadOrders);
+  $('order-search').addEventListener('input', renderOrders);
 
   /* Stock */
-  let saved = [];
+  let onlyLow = false;
+  const changedRows = () => [...document.querySelectorAll('#stock-rows tr.changed')];
+  function stockChanged() {
+    const n = changedRows().length;
+    $('save-stock').disabled = !n;
+    $('save-stock').textContent = n ? 'Simpan (' + n + ')' : 'Simpan';
+    $('undo-stock').hidden = !n;
+  }
   function stockRow(s) {
-    const input = el('input', { type: 'number', min: '0', max: '100000', step: '1', inputmode: 'numeric', value: String(s.qty), 'aria-label': 'Jumlah ' + s.name + ' ' + (s.label || '') });
-    const row = el('tr', {}, el('td', { text: s.name.split(' | ')[0] }), el('td', { text: s.label || '-' }), el('td', { class: 'qty' }, input));
-    input.addEventListener('input', () => {
+    const product = s.name.split(' | ')[0];
+    const input = el('input', { type: 'number', min: '0', max: '100000', step: '1', inputmode: 'numeric', value: String(s.qty), 'aria-label': 'Jumlah ' + product + ' ' + (s.label || '') });
+    const minus = el('button', { type: 'button', 'aria-label': 'Kurangi ' + product + ' ' + (s.label || ''), text: '−' });
+    const plus = el('button', { type: 'button', 'aria-label': 'Tambah ' + product + ' ' + (s.label || ''), text: '+' });
+    const badge = s.qty === 0 ? el('span', { class: 'badge out', text: 'Habis' }) : s.qty <= lowAt ? el('span', { class: 'badge low', text: 'Menipis' }) : null;
+    const row = el('tr', {},
+      el('td', { class: 'prod', text: product }),
+      el('td', { class: 'var' }, el('small', { text: product }), s.label || 'Tanpa varian'),
+      el('td', { class: 'state' }, badge),
+      el('td', { class: 'qty' }, el('div', { class: 'step' }, minus, input, plus)));
+    const touched = () => {
       row.classList.toggle('changed', input.value !== String(s.qty));
-      $('save-stock').disabled = !document.querySelector('#stock-rows tr.changed');
+      stockChanged();
       $('stock-msg').textContent = '';
-    });
+    };
+    input.addEventListener('input', touched);
+    const bump = (by) => { const n = /^\d+$/.test(input.value.trim()) ? Number(input.value) : s.qty; input.value = String(Math.min(100000, Math.max(0, n + by))); touched(); };
+    minus.addEventListener('click', () => bump(-1));
+    plus.addEventListener('click', () => bump(1));
     row.dataset.product = s.product;
     row.dataset.variant = s.variant;
     row.dataset.was = String(s.qty); // what this table shows, sent along with the new number
+    row.dataset.find = (product + ' ' + (s.label || '')).toLowerCase();
+    row.dataset.low = String(s.qty <= lowAt);
     return row;
   }
+  // Which rows show, and which of them opens a product's group (it carries the product's name).
+  function filterStock() {
+    const q = $('stock-search').value.trim().toLowerCase();
+    let last = null;
+    for (const row of $('stock-rows').children) {
+      row.hidden = !row.classList.contains('changed') && ((q && !row.dataset.find.includes(q)) || (onlyLow && row.dataset.low !== 'true'));
+      if (row.hidden) continue;
+      row.classList.toggle('first', row.dataset.product !== last);
+      last = row.dataset.product;
+    }
+  }
   function renderStock(stock) {
-    saved = stock;
     $('stock-rows').replaceChildren(...stock.map(stockRow));
-    $('save-stock').disabled = true;
+    filterStock();
+    stockChanged();
   }
   async function loadStock() {
+    loadSummary();
     try { renderStock((await api('GET', '/admin/stock')).stock); }
     catch (err) { if (err.status === 401 || err.status === 403) return start(); $('stock-msg').className = 'msg bad'; $('stock-msg').textContent = err.message; }
   }
+  $('stock-search').addEventListener('input', filterStock);
+  $('stock-low').addEventListener('click', () => { onlyLow = !onlyLow; $('stock-low').setAttribute('aria-pressed', String(onlyLow)); filterStock(); });
+  $('undo-stock').addEventListener('click', () => {
+    for (const row of changedRows()) { const input = row.querySelector('input'); input.value = row.dataset.was; input.removeAttribute('aria-invalid'); row.classList.remove('changed'); }
+    stockChanged();
+    filterStock();
+    $('stock-msg').textContent = '';
+  });
   /* Saving. An empty or non-numeric box is refused here (it used to be read as 0 and saved).
      Each changed row goes with the quantity this table was showing; if an order changed the
      stock meanwhile the server refuses the whole save, and the table is loaded again. */
   const QTY = /^\d{1,6}$/;
   $('save-stock').addEventListener('click', async () => {
-    const changed = [...document.querySelectorAll('#stock-rows tr.changed')];
+    const changed = changedRows();
     const msg = $('stock-msg');
     const wrong = changed.filter((row) => { const v = row.querySelector('input').value.trim(); return !QTY.test(v) || Number(v) > 100000; });
     for (const row of changed) row.querySelector('input').setAttribute('aria-invalid', String(wrong.includes(row)));
@@ -141,6 +230,7 @@
     const items = changed.map((row) => ({ product: row.dataset.product, variant: row.dataset.variant, qty: Number(row.querySelector('input').value.trim()), was: Number(row.dataset.was) }));
     try {
       renderStock((await api('PUT', '/admin/stock', { items })).stock);
+      loadSummary();
       msg.className = 'msg ok';
       msg.textContent = 'Tersimpan.';
     } catch (err) {
@@ -150,13 +240,25 @@
     }
   });
 
-  /* Tabs */
-  for (const name of ['orders', 'stock']) {
-    $('tab-' + name).addEventListener('click', () => {
-      for (const other of ['orders', 'stock']) { $(other).hidden = other !== name; $('tab-' + other).setAttribute('aria-selected', String(other === name)); }
-      if (name === 'stock') loadStock(); else loadOrders();
-    });
+  /* Tabs, and the numbers at the top that lead into them */
+  function openTab(name) {
+    for (const other of ['orders', 'stock']) { $(other).hidden = other !== name; $('tab-' + other).setAttribute('aria-selected', String(other === name)); }
+    if (name === 'stock') loadStock(); else loadOrders();
   }
+  for (const name of ['orders', 'stock']) $('tab-' + name).addEventListener('click', () => openTab(name));
+  $('stats').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-go]');
+    if (!b) return;
+    if (b.dataset.go === 'stock') {
+      onlyLow = true;
+      $('stock-low').setAttribute('aria-pressed', 'true');
+      openTab('stock');
+    } else {
+      $('orders').hidden = false; $('stock').hidden = true;
+      $('tab-orders').setAttribute('aria-selected', 'true'); $('tab-stock').setAttribute('aria-selected', 'false');
+      setStatus(b.dataset.go);
+    }
+  });
 
   start();
 })();

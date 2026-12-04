@@ -805,6 +805,23 @@ async function adminOrders(ctx) {
   return json(ctx, 200, { orders });
 }
 
+/* The numbers at the top of the admin page: how many orders are in each state (an unpaid order
+   past its time counts as expired, as everywhere else), how many paid ones carry a warning,
+   and how many stock rows are low (LOW_STOCK or fewer, the shop's own "stok tipis" line) or empty. */
+async function adminSummary(ctx) {
+  await requireAdmin(ctx);
+  await releaseExpired(ctx.db);
+  const now = Date.now();
+  const [byStatus, flagged, stock] = await ctx.db.batch([
+    ctx.db.prepare("SELECT CASE WHEN status = 'pending' AND expires_at < ? THEN 'expired' ELSE status END AS s, COUNT(*) AS n FROM orders GROUP BY s").bind(now),
+    ctx.db.prepare("SELECT COUNT(*) AS n FROM orders WHERE status = 'paid' AND flag IS NOT NULL"),
+    ctx.db.prepare('SELECT SUM(qty = 0) AS empty, SUM(qty > 0 AND qty <= ?) AS low FROM stock').bind(LOW_STOCK),
+  ]);
+  const orders = Object.fromEntries(ORDER_STATUSES.map((st) => [st, 0]));
+  for (const row of byStatus.results) if (row.s in orders) orders[row.s] = row.n;
+  return json(ctx, 200, { orders, flagged: flagged.results[0].n, stock: { empty: stock.results[0].empty || 0, low: stock.results[0].low || 0, lowAt: LOW_STOCK } });
+}
+
 // Paid -> shipped, with the courier's tracking number. Nothing else can be changed from here:
 // in particular an order cannot be marked paid by hand.
 async function adminShip(ctx, id) {
@@ -879,6 +896,7 @@ const routes = [
   ['POST', /^\/api\/sensi\/claim$/, claimSensi],
   ['GET', /^\/api\/sensi$/, listSensi],
   ['GET', /^\/api\/admin\/orders$/, adminOrders],
+  ['GET', /^\/api\/admin\/summary$/, adminSummary],
   ['POST', /^\/api\/admin\/orders\/(NXR-\d{6}-[0-9A-Z]{6})\/ship$/, adminShip],
   ['GET', /^\/api\/admin\/stock$/, adminStock],
   ['PUT', /^\/api\/admin\/stock$/, adminSetStock],
