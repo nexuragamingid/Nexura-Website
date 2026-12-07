@@ -14,7 +14,7 @@
   const when = (ms) => new Date(ms).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const STATUS = { pending: 'Menunggu bayar', paid: 'Perlu dikirim', shipped: 'Dikirim', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' };
   const EMPTY = { paid: 'Nggak ada pesanan yang nunggu dikirim.', pending: 'Nggak ada pesanan yang lagi nunggu dibayar.', shipped: 'Belum ada pesanan yang dikirim.', expired: 'Nggak ada pesanan kedaluwarsa.', '': 'Belum ada pesanan.' };
-  const ERRORS = { wrong_email_or_password: 'Email atau password salah.', too_many_attempts: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.', not_paid: 'Pesanan ini belum dibayar.', invalid_field: 'Ada isian yang belum benar.', stock_changed: 'Stok berubah sejak tabel ini dibuka (ada pesanan masuk), jadi belum ada yang disimpan. Tabel sudah dimuat ulang: cek angkanya, lalu isi dan simpan lagi.' };
+  const ERRORS = { wrong_email_or_password: 'Email atau password salah.', too_many_attempts: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.', not_paid: 'Pesanan ini belum dibayar.', invalid_field: 'Ada isian yang belum benar.', wrong_password: 'Password kamu salah.', no_such_account: 'Belum ada akun dengan email itu. Minta orangnya daftar di toko dulu, lalu coba lagi.', not_yourself: 'Kamu nggak bisa mencabut akses admin kamu sendiri.', stock_changed: 'Stok berubah sejak tabel ini dibuka (ada pesanan masuk), jadi belum ada yang disimpan. Tabel sudah dimuat ulang: cek angkanya, lalu isi dan simpan lagi.' };
   const title = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
 
   async function api(method, path, body) {
@@ -240,12 +240,52 @@
     }
   });
 
-  /* Tabs, and the numbers at the top that lead into them */
-  function openTab(name) {
-    for (const other of ['orders', 'stock']) { $(other).hidden = other !== name; $('tab-' + other).setAttribute('aria-selected', String(other === name)); }
-    if (name === 'stock') loadStock(); else loadOrders();
+  /* Team: who the admins are. Adding or removing one asks for this admin's own password. */
+  const teamSay = (text, kind) => { $('team-msg').className = 'msg' + (kind ? ' ' + kind : ''); $('team-msg').textContent = text; };
+  function renderTeam(admins) {
+    $('team-list').replaceChildren(...admins.map((a) => {
+      const row = el('li', {}, el('div', { class: 'who-name' }, el('b', { text: a.name + (a.you ? ' (kamu)' : '') }), el('small', { text: a.email })));
+      if (a.you) return row;
+      const open = el('button', { class: 'btn btn--quiet btn--small', type: 'button', text: 'Cabut akses' });
+      open.addEventListener('click', () => {
+        const pw = el('input', { type: 'password', autocomplete: 'current-password', placeholder: 'Password kamu sendiri', 'aria-label': 'Password kamu, untuk mencabut akses ' + a.email });
+        const go = el('button', { class: 'btn btn--small', type: 'button', text: 'Cabut' });
+        go.addEventListener('click', async () => {
+          go.disabled = true;
+          try { renderTeam((await api('POST', '/admin/team', { email: a.email, admin: false, password: pw.value })).admins); teamSay('Akses admin ' + a.email + ' dicabut.', 'ok'); }
+          catch (err) { teamSay(err.message, 'bad'); go.disabled = false; }
+        });
+        open.replaceWith(el('div', { class: 'ask' }, pw, go));
+        pw.focus();
+      });
+      row.append(open);
+      return row;
+    }));
   }
-  for (const name of ['orders', 'stock']) $('tab-' + name).addEventListener('click', () => openTab(name));
+  async function loadTeam() {
+    teamSay('');
+    try { renderTeam((await api('GET', '/admin/team')).admins); }
+    catch (err) { if (err.status === 401 || err.status === 403) return start(); teamSay(err.message, 'bad'); }
+  }
+  $('team-add').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const mail = $('team-email').value.trim();
+    if (!mail || !$('team-pw').value) return teamSay('Isi email orangnya dan password kamu.', 'bad');
+    try {
+      renderTeam((await api('POST', '/admin/team', { email: mail, admin: true, password: $('team-pw').value })).admins);
+      $('team-email').value = '';
+      teamSay(mail + ' sekarang admin.', 'ok');
+    } catch (err) { teamSay(err.message, 'bad'); }
+    $('team-pw').value = '';
+  });
+
+  /* Tabs, and the numbers at the top that lead into them */
+  const TABS = ['orders', 'stock', 'team'];
+  function openTab(name) {
+    for (const other of TABS) { $(other).hidden = other !== name; $('tab-' + other).setAttribute('aria-selected', String(other === name)); }
+    if (name === 'stock') loadStock(); else if (name === 'team') loadTeam(); else loadOrders();
+  }
+  for (const name of TABS) $('tab-' + name).addEventListener('click', () => openTab(name));
   $('stats').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-go]');
     if (!b) return;
@@ -254,8 +294,7 @@
       $('stock-low').setAttribute('aria-pressed', 'true');
       openTab('stock');
     } else {
-      $('orders').hidden = false; $('stock').hidden = true;
-      $('tab-orders').setAttribute('aria-selected', 'true'); $('tab-stock').setAttribute('aria-selected', 'false');
+      for (const other of TABS) { $(other).hidden = other !== 'orders'; $('tab-' + other).setAttribute('aria-selected', String(other === 'orders')); }
       setStatus(b.dataset.go);
     }
   });

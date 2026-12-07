@@ -119,6 +119,18 @@
   .resi { margin: 0; font-size: 14px; color: var(--soft); }
   .resi b { color: var(--text); letter-spacing: .02em; }
 
+  /* Team */
+  .team { margin: 0 0 20px; padding: 0; list-style: none; background: var(--card); border: 1px solid var(--line); }
+  .team li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .team li:last-child { border-bottom: 0; }
+  .team .who-name { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+  .team b { display: block; color: var(--text); }
+  .team small { color: var(--mute); }
+  .team .ask { display: flex; flex: 1 1 100%; gap: 8px; }
+  .team .ask input { flex: 1; min-width: 0; }
+  .team-add { max-width: 460px; padding: 20px; background: var(--card); border: 1px solid var(--line); }
+  .team-add h2 { font-size: 20px; margin-bottom: 8px; }
+
   /* Stock */
   .note { margin: 0 0 12px; font-size: 14px; color: var(--mute); }
   .stock-wrap { background: var(--card); border: 1px solid var(--line); }
@@ -189,6 +201,7 @@
     <div class="tabs" role="tablist">
       <button role="tab" id="tab-orders" aria-selected="true" aria-controls="orders">Pesanan</button>
       <button role="tab" id="tab-stock" aria-selected="false" aria-controls="stock">Stok</button>
+      <button role="tab" id="tab-team" aria-selected="false" aria-controls="team">Tim</button>
     </div>
 
     <div id="orders" role="tabpanel" aria-labelledby="tab-orders">
@@ -225,9 +238,22 @@
         <span class="msg" id="stock-msg" role="status"></span>
       </div>
     </div>
+
+    <div id="team" role="tabpanel" aria-labelledby="tab-team" hidden>
+      <p class="note">Admin bisa melihat semua pesanan dan alamat pembeli, menandai pesanan dikirim, dan mengubah stok. Tambahkan hanya orang tim sendiri.</p>
+      <ul class="team" id="team-list"></ul>
+      <form class="team-add" id="team-add" novalidate>
+        <h2>Tambah admin</h2>
+        <p class="note">Orangnya harus sudah daftar akun di toko ini dulu, pakai email yang kamu isi di bawah.</p>
+        <div class="field"><label for="team-email">Email akun yang dijadikan admin</label><input id="team-email" type="email" autocomplete="off" required></div>
+        <div class="field"><label for="team-pw">Password kamu sendiri (untuk memastikan ini kamu)</label><input id="team-pw" type="password" autocomplete="current-password" required></div>
+        <button class="btn btn--go" type="submit">Jadikan admin</button>
+        <p class="msg" id="team-msg" role="status"></p>
+      </form>
+    </div>
   </section>
 </main>
 
-<script src="admin.js?v=20261204170000"></script>
+<script src="admin.js?v=20261207170000"></script>
 </body>
 </html>
