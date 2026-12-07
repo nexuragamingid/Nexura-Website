@@ -833,6 +833,37 @@ async function adminShip(ctx, id) {
   return json(ctx, 200, { ok: true });
 }
 
+/* Who the admins are, and adding or removing one from the admin page.
+   The FIRST admin of a shop is still made by hand in the database: sign-up does not verify
+   that an email belongs to whoever typed it, so nothing here may turn an email into an admin
+   on its own. From then on an admin can name others, and each change asks for that admin's
+   own password again, so a browser left signed in is not enough to hand the shop to someone.
+   Only an account that already exists can be added, and nobody can remove themselves (there
+   is always at least one admin left). */
+async function adminTeam(ctx) {
+  const me = await requireAdmin(ctx);
+  const { results } = await ctx.db.prepare('SELECT email, name FROM users WHERE is_admin = 1 ORDER BY created_at').all();
+  return json(ctx, 200, { admins: results.map((u) => ({ email: u.email, name: u.name, ...(u.email === me.email ? { you: true } : {}) })) });
+}
+async function adminTeamChange(ctx) {
+  const me = await requireAdmin(ctx);
+  const body = await readBody(ctx.request);
+  const mail = email(body.email);
+  const make = body.admin === true;
+  if (body.admin !== true && body.admin !== false) throw new HttpError(400, 'invalid_field', { field: 'admin' });
+  const pw = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
+  await limit(ctx.db, `team:${me.id}`, 5, 15 * MIN);
+  const row = await ctx.db.prepare('SELECT pw_hash, pw_salt, pw_iter FROM users WHERE id = ?').bind(me.id).first();
+  if (!safeEqual(await hashPassword(pw, row.pw_salt, row.pw_iter), row.pw_hash)) {
+    await record(ctx.db, `team:${me.id}`);
+    throw new HttpError(401, 'wrong_password');
+  }
+  if (mail === me.email) throw new HttpError(409, 'not_yourself');
+  const res = await ctx.db.prepare('UPDATE users SET is_admin = ? WHERE email = ?').bind(make ? 1 : 0, mail).run();
+  if (!res.meta.changes) throw new HttpError(404, 'no_such_account');
+  return adminTeam(ctx);
+}
+
 async function adminStock(ctx) {
   await requireAdmin(ctx);
   await releaseExpired(ctx.db);
@@ -897,6 +928,8 @@ const routes = [
   ['GET', /^\/api\/sensi$/, listSensi],
   ['GET', /^\/api\/admin\/orders$/, adminOrders],
   ['GET', /^\/api\/admin\/summary$/, adminSummary],
+  ['GET', /^\/api\/admin\/team$/, adminTeam],
+  ['POST', /^\/api\/admin\/team$/, adminTeamChange],
   ['POST', /^\/api\/admin\/orders\/(NXR-\d{6}-[0-9A-Z]{6})\/ship$/, adminShip],
   ['GET', /^\/api\/admin\/stock$/, adminStock],
   ['PUT', /^\/api\/admin\/stock$/, adminSetStock],

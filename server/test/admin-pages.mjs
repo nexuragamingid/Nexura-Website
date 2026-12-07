@@ -83,6 +83,43 @@ await save();
 s = await seen();
 check('one more on top of the fresh number: saved as 18', /Tersimpan/.test(s.msg) && await qtyOf('iceglow', 'ungu') === 18, JSON.stringify(s));
 
+console.log('Tim: adding and removing an admin from the page');
+const mate = `rekan.${Date.now()}@example.com`;
+await fetch(`${BASE}/api/auth/signup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Rekan Gudang', email: mate, password: 'rekan-gudang-123' }) });
+await page.$eval('#tab-team', (b) => b.click());
+await page.waitForFunction(() => document.querySelectorAll('#team-list li').length >= 1);
+const team = () => page.evaluate(() => ({ rows: [...document.querySelectorAll('#team-list li')].map((li) => li.textContent), msg: document.querySelector('#team-msg').textContent, kind: document.querySelector('#team-msg').className }));
+// Other suites leave admins of their own in this database, so rows are found by email.
+let t = await team();
+const before = t.rows.length;
+const mine = t.rows.filter((r) => r.includes(mail));
+check('the tab lists the admins: this one, marked as "kamu", with nothing to remove', mine.length === 1 && mine[0].includes('(kamu)') && !mine[0].includes('Cabut') && t.rows.filter((r) => r.includes('(kamu)')).length === 1, JSON.stringify(t));
+const add = async (email, pw) => {
+  await page.$eval('#team-email', (n) => { n.value = ''; });
+  await page.type('#team-email', email);
+  await page.type('#team-pw', pw);
+  await page.$eval('#team-add [type="submit"]', (b) => b.click());
+  await page.waitForFunction(() => document.querySelector('#team-msg').textContent.length > 0);
+  return team();
+};
+t = await add(mate, 'bukan-password-saya');
+check('a wrong password of one\'s own adds nobody', /Password kamu salah/.test(t.msg) && t.rows.length === before, JSON.stringify(t));
+await page.$eval('#team-msg', (n) => { n.textContent = ''; });
+t = await add('belum.daftar@example.com', 'admin-gudang-123');
+check('an email with no account is refused, with what to do', /Belum ada akun dengan email itu/.test(t.msg) && t.rows.length === before, JSON.stringify(t));
+await page.$eval('#team-msg', (n) => { n.textContent = ''; });
+t = await add(mate, 'admin-gudang-123');
+check('with the right password the account becomes an admin and joins the list', /sekarang admin/.test(t.msg) && t.rows.length === before + 1 && t.rows.some((r) => r.includes(mate) && r.includes('Cabut akses')), JSON.stringify(t));
+check('...and the password box is emptied', await page.$eval('#team-pw', (n) => n.value) === '');
+await page.screenshot({ path: `${OUT}/admin-4-tim.png` });
+const row = (await page.evaluateHandle((m) => [...document.querySelectorAll('#team-list li')].find((li) => li.textContent.includes(m)), mate)).asElement();
+await (await row.$('button')).click();
+await (await row.$('input')).type('admin-gudang-123');
+await (await row.$('.ask button')).click();
+await page.waitForFunction((n) => document.querySelectorAll('#team-list li').length === n, {}, before);
+t = await team();
+check('removing asks for the password too, then takes the admin off the list', /dicabut/.test(t.msg) && !t.rows.some((r) => r.includes(mate)), JSON.stringify(t));
+
 check('no script errors', errors.length === 0, errors.join(' | '));
 await browser.close();
 console.log(failed ? `\n${failed} FAILED` : '\nall admin page checks passed');

@@ -229,6 +229,30 @@ r = await ani('GET', '/api/admin/summary');
   check('...and reports low and empty stock rows', Number.isInteger(r.data.stock.low) && Number.isInteger(r.data.stock.empty) && r.data.stock.lowAt === 3, JSON.stringify(r.data.stock));
 }
 
+console.log('Admin team');
+r = await budi('GET', '/api/admin/team');
+check('the admin list is for admins only', r.status === 403);
+r = await budi('POST', '/api/admin/team', { email: mailB, admin: true, password: 'rahasia-budi-1' });
+check('a buyer cannot make themselves an admin', r.status === 403);
+r = await ani('GET', '/api/admin/team');
+check('an admin sees who the admins are', r.status === 200 && r.data.admins.filter((a) => a.you).length === 1 && r.data.admins.find((a) => a.you).email === mailA, JSON.stringify(r.data));
+r = await ani('POST', '/api/admin/team', { email: mailB, admin: true, password: 'salah-password' });
+check('adding an admin needs the admin\'s own password', r.status === 401 && r.data.error === 'wrong_password');
+r = await ani('POST', '/api/admin/team', { email: mailB, admin: true });
+check('...and is refused without one', r.status === 401);
+r = await ani('POST', '/api/admin/team', { email: `tidak.ada.${stamp}@example.com`, admin: true, password: 'rahasia-ani-1' });
+check('an email with no account cannot be made an admin', r.status === 404 && r.data.error === 'no_such_account');
+r = await ani('POST', '/api/admin/team', { email: mailA, admin: false, password: 'rahasia-ani-1' });
+check('an admin cannot remove themselves', r.status === 409 && r.data.error === 'not_yourself');
+r = await ani('POST', '/api/admin/team', { email: mailB.toUpperCase(), admin: true, password: 'rahasia-ani-1' });
+check('with the password, an existing account becomes an admin', r.status === 200 && r.data.admins.some((a) => a.email === mailB && !a.you), JSON.stringify(r.data));
+r = await budi('GET', '/api/admin/summary');
+check('...and can use the admin page at once', r.status === 200);
+r = await ani('POST', '/api/admin/team', { email: mailB, admin: false, password: 'rahasia-ani-1' });
+check('an admin can be removed again', r.status === 200 && !r.data.admins.some((a) => a.email === mailB));
+r = await budi('GET', '/api/admin/summary');
+check('...and is shut out at once', r.status === 403);
+
 console.log('Stock');
 const qtyOf = async (product, variant) => (await ani('GET', '/api/admin/stock')).data.stock.find((x) => x.product === product && x.variant === variant).qty;
 const stateOf = async (product, variant) => (await stranger('GET', '/api/catalog')).data.products.find((p) => p.id === product).variants.find((v) => v.id === variant).stock;
