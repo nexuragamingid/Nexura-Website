@@ -787,9 +787,9 @@ window.NEXURA = {
   ],
 
   // Links the detail page offers next to the buy buttons.
-  // TODO: the WhatsApp number is the same placeholder the footer carries; replace both together.
+  // The WhatsApp number is the same one the footer and Hubungi Kami carry; change them together.
   store: {
-    whatsapp: '6212345678901',
+    whatsapp: '6282234343832',
     tokopedia: 'https://www.tokopedia.com/nexura-gear',
     // Tanggal rating, jumlah ulasan, dan terjual di data produk terakhir disalin dari Tokopedia
     // (tahun-bulan-tanggal). Ganti setiap kali angkanya diperbarui; tampil di tab Ulasan.
