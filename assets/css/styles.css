@@ -2883,6 +2883,12 @@ body.is-overlay-open .marquee__row { animation-play-state: paused; }
 }
 .footer__col a:hover { color: var(--text); }
 .footer__col a .icon { color: var(--faint); }
+/* The office address: plain text, not a link, wrapping under itself beside its pin. */
+.footer__addr {
+  display: flex; align-items: flex-start; gap: var(--s-2); padding-block: 10px;
+  font-size: var(--fs-sm); line-height: 1.5; color: var(--mute); max-width: 34ch;
+}
+.footer__addr .icon { flex: none; margin-top: 3px; color: var(--faint); }
 .footer__col--pay { grid-column: 1 / -1; }
 /* Equal tiles on a 3-up grid, as the wireframe has them. The marks differ in proportion —
    some are stacked, some are wordmarks — so each one is contained rather than stretched. */
