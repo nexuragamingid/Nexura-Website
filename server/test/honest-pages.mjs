@@ -72,8 +72,10 @@ check('a signed-in buyer gets a link to Pesanan Saya instead', paid.member && !p
 
 console.log('Akun: Ganti Email and Lupa password');
 await go('/akun/#pengaturan');
+// There is no customer-service WhatsApp number yet, so every "Hubungi CS" link is the contact page.
 const number = await page.evaluate(() => window.NEXURA.store.whatsapp);
-const bubbleHost = `https://wa.me/${number}?text=`;
+const bubbleHost = number ? `https://wa.me/${number}?text=` : `${BASE}/hubungi-kami/`;
+check('no WhatsApp number is set, so customer-service links stay on the site', number === '' && bubbleHost === `${BASE}/hubungi-kami/`);
 await page.$eval('[data-acc-mail-open]', (b) => b.click());
 let d = await dialog('[data-acc-mail-dialog]');
 check('Ganti Email says up front that it cannot be done from the site, and how to ask', d.open && /belum bisa dari website/.test(d.shown) && /hubungi CS/i.test(d.shown) && d.shown.includes(mail) && !PRETEND.test(d.shown), d.shown);
@@ -110,6 +112,25 @@ console.log('FAQ');
 await guest.goto(`${BASE}/faq/`, { waitUntil: 'networkidle0' });
 const answer = await guest.evaluate(() => [...document.querySelectorAll('.faq__item')].find((n) => /Bisa bayar pakai apa/.test(n.textContent))?.querySelector('p').textContent || '');
 check('payment is described as QRIS, which those apps can scan (not as separate methods)', /^Pembayarannya pakai QRIS\./.test(answer) && /di-scan dari GoPay, OVO, DANA, ShopeePay/.test(answer), answer);
+
+console.log('No WhatsApp number yet: nothing on the site sends a buyer to one');
+for (const path of ['', 'produk/', 'faq/', 'hubungi-kami/', 'pengembalian/', 'keranjang/']) {
+  await guest.goto(`${BASE}/${path}`, { waitUntil: 'networkidle0' });
+  const wa = await guest.evaluate(() => [...document.querySelectorAll('a[href]')].map((x) => x.href).filter((h) => /wa\.me|whatsapp\.com/.test(h)));
+  check(`/${path}: no link to WhatsApp`, wa.length === 0, wa.join(' '));
+}
+await guest.goto(`${BASE}/`, { waitUntil: 'networkidle0' });
+const bubble = await guest.$eval('.chat-bubble', (x) => ({ href: x.href, label: x.getAttribute('aria-label'), target: x.target }));
+check('the chat bubble leads to Hubungi Kami, in the same tab, and says so', bubble.href === `${BASE}/hubungi-kami/` && bubble.label === 'Hubungi Nexura' && !bubble.target, JSON.stringify(bubble));
+await guest.goto(`${BASE}/hubungi-kami/`, { waitUntil: 'networkidle0' });
+const contact = await guest.evaluate(() => ({
+  bubble: !!document.querySelector('.chat-bubble'),
+  buttons: [...document.querySelectorAll('[data-contact-form] [type="submit"]')].map((b) => b.textContent.trim()),
+  mail: [...document.querySelectorAll('main a[href^="mailto:"]')].map((x) => x.getAttribute('href')),
+  text: document.querySelector('main').textContent,
+}));
+check('Hubungi Kami: one way to send the form (email), the support address, no bubble pointing back at itself', !contact.bubble && contact.buttons.length === 1 && /Email/.test(contact.buttons[0]) && contact.mail.includes('mailto:support@nexuragear.com') && !/WhatsApp/.test(contact.text), JSON.stringify({ ...contact, text: undefined }));
+await guest.screenshot({ path: `${OUT}/jujur-6-hubungi-kami.png`, fullPage: true });
 
 check('no script errors on any page', errors.length === 0, errors.join(' | '));
 await browser.close();
