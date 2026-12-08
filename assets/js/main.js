@@ -110,7 +110,10 @@
   const csLink = (text) => (store && store.whatsapp
     ? `https://wa.me/${store.whatsapp}?text=${encodeURIComponent(text)}`
     : `${SITE}hubungi-kami/`);
-  $$('[data-cs-link]').forEach((a) => { a.href = csLink(a.dataset.csLink || 'Halo Nexura, saya mau tanya.'); });
+  $$('[data-cs-link]').forEach((a) => {
+    a.href = csLink(a.dataset.csLink || 'Halo Nexura, saya mau tanya.');
+    if (!(store && store.whatsapp)) { a.removeAttribute('target'); a.removeAttribute('rel'); } // our own page: same tab
+  });
 
   const live = $('[data-live]');
   const announce = (msg) => { live.textContent = ''; requestAnimationFrame(() => { live.textContent = msg; }); };
@@ -3586,7 +3589,8 @@
       lines.push('', message.value.trim());
       const text = lines.join('\n');
 
-      const viaEmail = e.submitter && e.submitter.value === 'email';
+      // With no WhatsApp number set, the page has the email button alone.
+      const viaEmail = !contactForm.dataset.wa || (e.submitter && e.submitter.value === 'email');
       const url = viaEmail
         ? `mailto:${contactForm.dataset.email}?subject=${encodeURIComponent(`[${subject}] ${name}`)}&body=${encodeURIComponent(text)}`
         : `https://wa.me/${contactForm.dataset.wa}?text=${encodeURIComponent(text)}`;
@@ -4560,13 +4564,14 @@
      than in each page's markup, so the number lives in one place. On a phone it rides above whichever bar is pinned to the bottom (product dock,
      cart or checkout pay bar).
      ------------------------------------------------------------------ */
-  if (!$('[data-auth-page], [data-account-page], [data-scan-page]')) {
+  // With no WhatsApp number it leads to Hubungi Kami instead, and that page goes without it.
+  const hasWa = Boolean(store && store.whatsapp);
+  if (!$('[data-auth-page], [data-account-page], [data-scan-page]') && (hasWa || !$('[data-contact-form]'))) {
     const bubble = document.createElement('a');
     bubble.className = 'chat-bubble';
     bubble.href = csLink('Halo Nexura, saya mau tanya.');
-    bubble.target = '_blank';
-    bubble.rel = 'noopener';
-    bubble.setAttribute('aria-label', 'Chat dengan Nexura di WhatsApp');
+    if (hasWa) { bubble.target = '_blank'; bubble.rel = 'noopener'; }
+    bubble.setAttribute('aria-label', hasWa ? 'Chat dengan Nexura di WhatsApp' : 'Hubungi Nexura');
     bubble.innerHTML = `<svg class="chat-bubble__icon" viewBox="0 0 32 32" aria-hidden="true">
         <path class="chat-bubble__shape" d="M8 5H24L28 9V19L24 23H13.5L7 28.5V23L4 20V9Z"/>
         <path d="M10.6 12l2 2-2 2-2-2ZM16 12l2 2-2 2-2-2ZM21.4 12l2 2-2 2-2-2Z"/>

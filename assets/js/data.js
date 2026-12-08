@@ -789,7 +789,7 @@ window.NEXURA = {
   // Links the detail page offers next to the buy buttons.
   // The WhatsApp number is the same one the footer and Hubungi Kami carry; change them together.
   store: {
-    whatsapp: '6282234343832',
+    whatsapp: '', // no customer-service WhatsApp yet: every CS link leads to Hubungi Kami
     tokopedia: 'https://www.tokopedia.com/nexura-gear',
     // Tanggal rating, jumlah ulasan, dan terjual di data produk terakhir disalin dari Tokopedia
     // (tahun-bulan-tanggal). Ganti setiap kali angkanya diperbarui; tampil di tab Ulasan.
