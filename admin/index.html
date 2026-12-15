@@ -202,6 +202,7 @@
       <button role="tab" id="tab-orders" aria-selected="true" aria-controls="orders">Pesanan</button>
       <button role="tab" id="tab-stock" aria-selected="false" aria-controls="stock">Stok</button>
       <button role="tab" id="tab-team" aria-selected="false" aria-controls="team">Tim</button>
+      <button role="tab" id="tab-jubelio" aria-selected="false" aria-controls="jubelio">Jubelio</button>
     </div>
 
     <div id="orders" role="tabpanel" aria-labelledby="tab-orders">
@@ -221,7 +222,7 @@
     </div>
 
     <div id="stock" role="tabpanel" aria-labelledby="tab-stock" hidden>
-      <p class="note">Jatah stok khusus website. Angka turun otomatis saat ada pesanan, dan naik lagi kalau pesanan tidak dibayar dalam 15 menit.</p>
+      <p class="note" id="stock-note">Jatah stok khusus website. Angka turun otomatis saat ada pesanan, dan naik lagi kalau pesanan tidak dibayar dalam 15 menit.</p>
       <div class="tools">
         <input class="search" id="stock-search" type="search" placeholder="Cari produk atau varian" aria-label="Cari stok">
         <button class="btn btn--quiet" id="stock-low" aria-pressed="false">Hanya yang menipis</button>
@@ -251,9 +252,42 @@
         <p class="msg" id="team-msg" role="status"></p>
       </form>
     </div>
+
+    <div id="jubelio" role="tabpanel" aria-labelledby="tab-jubelio" hidden>
+      <p class="note" id="jb-state">Memuat…</p>
+      <p class="msg bad" id="jb-sync-error" role="status"></p>
+      <div id="jb-body" hidden>
+        <div class="tools">
+          <button class="btn btn--go" id="jb-retry">Coba lagi sekarang</button>
+          <span class="msg" id="jb-msg" role="status"></span>
+        </div>
+        <p class="note">Tombol ini langsung mengirim ulang pesanan yang belum masuk Jubelio dan menyamakan stok. Tanpa ditekan pun, semuanya dicoba lagi otomatis tiap 5 menit.</p>
+        <div class="field">
+          <h2>Pesanan belum masuk Jubelio</h2>
+          <p class="note" id="jb-waiting-note"></p>
+          <ul class="team" id="jb-waiting"></ul>
+        </div>
+        <div class="field">
+          <h2>Perlu dicek</h2>
+          <p class="note" id="jb-flagged-note"></p>
+          <ul class="team" id="jb-flagged"></ul>
+        </div>
+        <div class="field">
+          <h2>SKU yang tidak ada di Jubelio</h2>
+          <p class="note" id="jb-unknown-note"></p>
+          <ul class="team" id="jb-unknown"></ul>
+        </div>
+        <div class="field">
+          <h2>Produk tanpa SKU</h2>
+          <p class="note" id="jb-unmapped-note"></p>
+          <ul class="team" id="jb-unmapped"></ul>
+        </div>
+        <p class="note" id="jb-webhook"></p>
+      </div>
+    </div>
   </section>
 </main>
 
-<script src="admin.js?v=20261207170000"></script>
+<script src="admin.js?v=20261215180000"></script>
 </body>
 </html>

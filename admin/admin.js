@@ -14,7 +14,7 @@
   const when = (ms) => new Date(ms).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const STATUS = { pending: 'Menunggu bayar', paid: 'Perlu dikirim', shipped: 'Dikirim', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' };
   const EMPTY = { paid: 'Nggak ada pesanan yang nunggu dikirim.', pending: 'Nggak ada pesanan yang lagi nunggu dibayar.', shipped: 'Belum ada pesanan yang dikirim.', expired: 'Nggak ada pesanan kedaluwarsa.', '': 'Belum ada pesanan.' };
-  const ERRORS = { wrong_email_or_password: 'Email atau password salah.', too_many_attempts: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.', not_paid: 'Pesanan ini belum dibayar.', invalid_field: 'Ada isian yang belum benar.', wrong_password: 'Password kamu salah.', no_such_account: 'Belum ada akun dengan email itu. Minta orangnya daftar di toko dulu, lalu coba lagi.', not_yourself: 'Kamu nggak bisa mencabut akses admin kamu sendiri.', stock_changed: 'Stok berubah sejak tabel ini dibuka (ada pesanan masuk), jadi belum ada yang disimpan. Tabel sudah dimuat ulang: cek angkanya, lalu isi dan simpan lagi.' };
+  const ERRORS = { wrong_email_or_password: 'Email atau password salah.', too_many_attempts: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.', not_paid: 'Pesanan ini belum dibayar.', invalid_field: 'Ada isian yang belum benar.', wrong_password: 'Password kamu salah.', no_such_account: 'Belum ada akun dengan email itu. Minta orangnya daftar di toko dulu, lalu coba lagi.', not_yourself: 'Kamu nggak bisa mencabut akses admin kamu sendiri.', stock_from_jubelio: 'Stok produk ini ikut Jubelio, jadi nggak bisa diubah di sini. Ubah stoknya di Jubelio (lokasi Website). Belum ada yang disimpan.', jubelio_off: 'Jubelio belum aktif.', stock_changed: 'Stok berubah sejak tabel ini dibuka (ada pesanan masuk), jadi belum ada yang disimpan. Tabel sudah dimuat ulang: cek angkanya, lalu isi dan simpan lagi.' };
   const title = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
 
   async function api(method, path, body) {
@@ -69,6 +69,11 @@
   }
 
   /* Orders */
+  const JB_ORDER = { queued: 'belum masuk (dicoba otomatis, lihat tab Jubelio)', sent: 'sudah masuk, resi diisi otomatis setelah dikirim dari Jubelio', skipped: 'tidak dikirim ke Jubelio (produknya belum punya SKU), proses manual' };
+  const JB_FLAG = {
+    canceled: 'Pesanan ini dibatalkan di Jubelio. Status di website belum diubah: cek dulu dengan tim gudang, lalu hubungi pembeli.',
+    missing: 'Pesanan ini sudah nggak ada di Jubelio (terhapus). Status di website belum diubah: cek dulu dengan tim gudang.',
+  };
   let status = 'paid';
   let orders = [];
   function orderCard(o) {
@@ -94,11 +99,14 @@
       'Bayar: ' + String(o.pay).toUpperCase() + (o.paid ? ' · lunas ' + when(o.paid) : ''),
       o.promo && 'Promo: ' + o.promo + ' (−' + rupiah(o.totals.discount) + ')',
       o.note && 'Catatan: ' + o.note,
+      o.jubelio && 'Jubelio: ' + (JB_ORDER[o.jubelio.state] || o.jubelio.state),
     ].filter(Boolean).join('\n') });
     const card = el('article', { class: 'order ' + o.status });
     card.append(head);
     // Paid after its time ran out, when the stock had already gone to someone else.
     if (o.flag === 'stock_short') card.append(el('p', { class: 'alert', text: 'Dibayar setelah waktunya habis dan stoknya sudah terpakai. Hubungi pembeli: kirim kalau barang ada, atau kembalikan uangnya.' }));
+    // Cancelled or deleted in Jubelio: the order here is left as it is, for a person to decide.
+    if (o.jubelio && JB_FLAG[o.jubelio.flag]) card.append(el('p', { class: 'alert', text: JB_FLAG[o.jubelio.flag] }));
     card.append(el('div', { class: 'order-body' },
       el('div', {}, el('h3', { text: 'Barang' }), items),
       el('div', {}, el('div', { class: 'to-head' }, el('h3', { text: 'Kirim ke' }), copy), addr, meta)));
@@ -162,11 +170,16 @@
     const minus = el('button', { type: 'button', 'aria-label': 'Kurangi ' + product + ' ' + (s.label || ''), text: '−' });
     const plus = el('button', { type: 'button', 'aria-label': 'Tambah ' + product + ' ' + (s.label || ''), text: '+' });
     const badge = s.qty === 0 ? el('span', { class: 'badge out', text: 'Habis' }) : s.qty <= lowAt ? el('span', { class: 'badge low', text: 'Menipis' }) : null;
+    // A number that follows Jubelio is shown, not typed: no buttons, and it says where it comes from.
+    if (s.jubelio) input.disabled = true;
     const row = el('tr', {},
       el('td', { class: 'prod', text: product }),
       el('td', { class: 'var' }, el('small', { text: product }), s.label || 'Tanpa varian'),
       el('td', { class: 'state' }, badge),
-      el('td', { class: 'qty' }, el('div', { class: 'step' }, minus, input, plus)));
+      el('td', { class: 'qty' }, s.jubelio
+        ? el('div', {}, el('div', { class: 'step' }, input), el('small', { text: 'Dari Jubelio · ' + s.jubelio }))
+        : el('div', { class: 'step' }, minus, input, plus)));
+    if (s.jubelio) row.dataset.jubelio = s.jubelio;
     const touched = () => {
       row.classList.toggle('changed', input.value !== String(s.qty));
       stockChanged();
@@ -194,7 +207,9 @@
       last = row.dataset.product;
     }
   }
+  const STOCK_NOTE = $('stock-note').textContent;
   function renderStock(stock) {
+    $('stock-note').textContent = STOCK_NOTE + (stock.some((s) => s.jubelio) ? ' Yang bertanda "Dari Jubelio" mengikuti stok lokasi Website di Jubelio dan nggak bisa diubah di sini.' : '');
     $('stock-rows').replaceChildren(...stock.map(stockRow));
     filterStock();
     stockChanged();
@@ -279,11 +294,63 @@
     $('team-pw').value = '';
   });
 
+  /* Jubelio: on or off; when on, the last stock sync, what is waiting and why, what has no SKU. */
+  const JB_ERROR = {
+    unreachable: 'Jubelio nggak bisa dihubungi (nggak menjawab).',
+    server_error: 'Jubelio lagi bermasalah di sisi mereka.',
+    login_failed: 'Email atau password akun Jubelio ditolak. Cek pengaturannya di Cloudflare.',
+    login_busy: 'Masih proses masuk ke Jubelio. Coba lagi sebentar.',
+    unauthorized: 'Jubelio menolak akses akun ini.',
+    rate_limited: 'Terlalu banyak permintaan ke Jubelio dalam semenit. Nanti dicoba lagi otomatis.',
+    rejected: 'Jubelio menolak datanya',
+    unmapped_item: 'Ada produk di pesanan ini yang belum punya SKU Jubelio',
+    location_unknown: 'Lokasi stok website nggak ketemu di Jubelio. Cek nama lokasinya di pengaturan.',
+    bad_answer: 'Jawaban Jubelio nggak seperti biasanya.',
+  };
+  const jbError = (e) => (!e ? '' : (JB_ERROR[e.code] || 'Ada kendala di sistem website. Coba lagi; kalau tetap begini, kabari developer.') + (e.detail && (e.code === 'rejected' || e.code === 'unmapped_item') ? ': ' + e.detail : ''));
+  const jbRow = (head, sub) => el('li', {}, el('div', { class: 'who-name' }, el('b', { text: head }), el('small', { text: sub })));
+  const jbList = (id, rows, none) => { $(id).replaceChildren(...rows); $(id).hidden = !rows.length; $(id + '-note').textContent = rows.length ? '' : none; };
+  const rowName = (r) => r.name + (r.label ? ' · ' + r.label : '');
+  function renderJubelio(j) {
+    $('jb-body').hidden = !j.on;
+    $('jb-sync-error').textContent = '';
+    if (!j.on) { $('jb-state').textContent = 'Jubelio belum aktif. Stok diisi manual di tab Stok, dan pesanan diproses manual seperti biasa.'; return; }
+    const synced = j.sync && j.sync.at ? 'Stok terakhir disamakan dengan Jubelio: ' + when(j.sync.at) + '.' : 'Stok belum pernah disamakan dengan Jubelio.';
+    $('jb-state').textContent = 'Jubelio aktif · lokasi stok: ' + j.location + '. ' + synced;
+    if (j.sync && !j.sync.ok) $('jb-sync-error').textContent = 'Percobaan terakhir menyamakan stok gagal' + (j.sync.failedAt ? ' (' + when(j.sync.failedAt) + ')' : '') + ': ' + jbError(j.sync.error);
+    jbList('jb-waiting', j.waiting.map((o) => jbRow(o.id + ' · lunas ' + when(o.paid), (o.error ? jbError(o.error) : 'Lagi antre dikirim.') + ' Sudah dicoba ' + o.tries + '×.')), 'Semua pesanan lunas sudah masuk Jubelio.');
+    jbList('jb-flagged', j.flagged.map((o) => jbRow(o.id, JB_FLAG[o.flag] || o.flag)), 'Nggak ada pesanan yang dibatalkan atau hilang di Jubelio.');
+    jbList('jb-unknown', j.unknownSkus.map((u) => jbRow(u.sku, 'Dipakai untuk: ' + u.rows.map(rowName).join(', ') + '. ' + (u.checked ? 'Jubelio nggak punya SKU ini, jadi stoknya masih diisi manual.' : 'Belum dicek ke Jubelio.'))), 'Semua SKU di daftar website dikenal Jubelio.');
+    jbList('jb-unmapped', j.unmapped.map((r) => jbRow(rowName(r), 'Belum punya SKU: stok diisi manual, pesanannya nggak dikirim ke Jubelio.')), 'Semua produk sudah punya SKU.');
+    const refused = j.webhook.refused;
+    $('jb-webhook').textContent = (j.webhook.last ? 'Kabar terakhir dari Jubelio (webhook): ' + when(j.webhook.last) + '.' : 'Belum ada kabar (webhook) dari Jubelio.')
+      + (refused ? ' Terakhir ada yang ditolak: ' + when(refused.at) + ' (' + (refused.reason === 'no_signature' ? 'tanpa tanda tangan' : 'tanda tangan salah') + '; header yang datang: ' + (refused.headers || []).join(', ') + ').' : '');
+  }
+  async function loadJubelio() {
+    $('jb-msg').textContent = '';
+    try { renderJubelio(await api('GET', '/admin/jubelio')); }
+    catch (err) { if (err.status === 401 || err.status === 403) return start(); $('jb-state').textContent = err.message; }
+  }
+  $('jb-retry').addEventListener('click', async () => {
+    const btn = $('jb-retry'); const msg = $('jb-msg');
+    btn.disabled = true;
+    msg.className = 'msg'; msg.textContent = 'Lagi dicoba…';
+    try {
+      const j = await api('POST', '/admin/jubelio/retry', {});
+      renderJubelio(j);
+      const bad = (j.sync && !j.sync.ok) || j.waiting.length;
+      msg.className = 'msg ' + (bad ? 'bad' : 'ok');
+      msg.textContent = bad ? 'Sudah dicoba, tapi masih ada yang belum beres. Lihat di bawah.' : 'Beres: stok sudah disamakan dan nggak ada pesanan yang tertinggal.';
+      loadSummary();
+    } catch (err) { msg.className = 'msg bad'; msg.textContent = err.message; }
+    btn.disabled = false;
+  });
+
   /* Tabs, and the numbers at the top that lead into them */
-  const TABS = ['orders', 'stock', 'team'];
+  const TABS = ['orders', 'stock', 'team', 'jubelio'];
   function openTab(name) {
     for (const other of TABS) { $(other).hidden = other !== name; $('tab-' + other).setAttribute('aria-selected', String(other === name)); }
-    if (name === 'stock') loadStock(); else if (name === 'team') loadTeam(); else loadOrders();
+    if (name === 'stock') loadStock(); else if (name === 'team') loadTeam(); else if (name === 'jubelio') loadJubelio(); else loadOrders();
   }
   for (const name of TABS) $('tab-' + name).addEventListener('click', () => openTab(name));
   $('stats').addEventListener('click', (e) => {

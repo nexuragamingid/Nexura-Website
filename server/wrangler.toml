@@ -31,6 +31,12 @@ DUITKU_ENV = "sandbox"  # staging pays through Duitku's sandbox, never the live 
 # The Duitku merchant code and API key are secrets, set in the Cloudflare dashboard
 # (DUITKU_MERCHANT_CODE, DUITKU_API_KEY). Without them the QR on the payment page is a placeholder.
 
+# Jubelio (stock, sales orders, shipping status) is OFF here and stays off until its four
+# settings are added in the Cloudflare dashboard: secrets JUBELIO_EMAIL, JUBELIO_PASSWORD and
+# JUBELIO_WEBHOOK_SECRET, and the plain variable JUBELIO_LOCATION (the website location's name
+# in Jubelio). Nothing in this file switches it on. See docs/jubelio-notes.md.
+# Careful on staging: with them set, practice orders paid here become real Jubelio sales orders.
+
 # The staging database in the Cloudflare account (the id is an address, not a secret).
 [[d1_databases]]
 binding = "DB"
@@ -54,6 +60,7 @@ DUITKU_ENV = "production"   # the live gateway. No DEMO_PAYMENTS here: nothing i
 # Secrets to set on this Worker in the Cloudflare dashboard before it takes an order:
 # DUITKU_MERCHANT_CODE and DUITKU_API_KEY of the LIVE Duitku project (not the sandbox one).
 # Until both are set the shop refuses to create orders.
+# Jubelio: the same four settings as described above, set on THIS Worker in the dashboard.
 
 [[env.production.d1_databases]]
 binding = "DB"
