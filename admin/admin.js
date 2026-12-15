@@ -346,11 +346,32 @@
     btn.disabled = false;
   });
 
+  /* Email: on or off, the last messages (recipients masked by the server), and on the practice
+     site the outbox, where mail goes instead of being sent. */
+  const MAIL_KIND = { order_placed: 'Pesanan dibuat (menunggu bayar)', order_paid: 'Pembayaran diterima', order_shipped: 'Pesanan dikirim', team_alert: 'Notifikasi pesanan baru ke tim', password_reset: 'Link reset password', email_confirm: 'Konfirmasi email baru', email_changed: 'Pemberitahuan email diganti' };
+  const MAIL_STATUS = { sent: 'terkirim', outbox: 'kotak keluar (tidak dikirim)', failed: 'GAGAL', sending: 'sedang dikirim' };
+  function renderMail(m) {
+    $('mail-state').textContent = m.mode === 'send'
+      ? 'Email aktif: dikirim lewat Cloudflare Email Service dari noreply@nexuragear.com. ' + (m.alerts ? 'Notifikasi pesanan baru dikirim ke ' + m.alerts + ' alamat tim.' : 'Notifikasi pesanan baru ke tim belum diatur (ORDER_ALERT_TO).')
+      : m.mode === 'outbox'
+        ? 'Website percobaan: email TIDAK dikirim ke siapa pun, hanya dicatat di kotak keluar di bawah.'
+        : 'Email belum aktif. Pembeli belum dapat email pesanan, dan lupa password atau ganti email masih lewat CS.';
+    jbList('mail-log', m.log.map((e) => jbRow((MAIL_KIND[e.kind] || e.kind) + ' · ' + (MAIL_STATUS[e.status] || e.status) + (e.error ? ' (' + e.error + ')' : ''), when(e.at) + ' · ' + e.to + (e.order ? ' · ' + e.order : ''))), 'Belum ada email.');
+    $('mail-outbox-box').hidden = !m.outbox;
+    if (m.outbox) {
+      $('mail-outbox').replaceChildren(...m.outbox.map((x) => el('li', {}, el('div', { class: 'who-name' }, el('b', { text: x.subject }), el('small', { text: when(x.at) + ' · ' + x.to }), el('p', { class: 'addr', text: x.body })))));
+    }
+  }
+  async function loadMail() {
+    try { renderMail(await api('GET', '/admin/mail')); }
+    catch (err) { if (err.status === 401 || err.status === 403) return start(); $('mail-state').textContent = err.message; }
+  }
+
   /* Tabs, and the numbers at the top that lead into them */
-  const TABS = ['orders', 'stock', 'team', 'jubelio'];
+  const TABS = ['orders', 'stock', 'team', 'jubelio', 'mail'];
   function openTab(name) {
     for (const other of TABS) { $(other).hidden = other !== name; $('tab-' + other).setAttribute('aria-selected', String(other === name)); }
-    if (name === 'stock') loadStock(); else if (name === 'team') loadTeam(); else if (name === 'jubelio') loadJubelio(); else loadOrders();
+    if (name === 'stock') loadStock(); else if (name === 'team') loadTeam(); else if (name === 'jubelio') loadJubelio(); else if (name === 'mail') loadMail(); else loadOrders();
   }
   for (const name of TABS) $('tab-' + name).addEventListener('click', () => openTab(name));
   $('stats').addEventListener('click', (e) => {

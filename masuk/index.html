@@ -214,28 +214,112 @@
     </div>
 
     <!-- ============ RESET DIALOG ============ -->
+    <!-- Lupa password. With email on (the server says so on /api/me), the email to send a reset
+         link to, then the same answer whether or not it has an account. With email off, the
+         dialog says a reset cannot be done from the site and points to customer service (main.js
+         fills the link). One view shows at a time (data-reset-view). -->
     <dialog class="co-dialog auth-reset" aria-labelledby="reset-title" aria-describedby="reset-lead" data-reset-dialog>
-      <!-- Nothing is emailed yet, so nothing here pretends to: the dialog says a reset cannot be
-           done from the site and points to customer service (main.js fills the link). -->
-      <div class="co-dialog__form">
+      <form class="co-dialog__form" novalidate data-reset-form>
         <div class="co-dialog__head">
           <div class="auth-reset__heading">
             <h2 class="co-dialog__title" id="reset-title">Lupa Password</h2>
-            <p class="auth-reset__lead" id="reset-lead">Reset password dari website belum tersedia.</p>
+            <p class="auth-reset__lead" id="reset-lead" data-reset-view="off">Reset password dari website belum tersedia.</p>
+            <p class="auth-reset__lead" data-reset-view="ask" hidden>Tulis email akunmu. Kami kirim link buat bikin password baru.</p>
+            <p class="auth-reset__lead" data-reset-view="sent" hidden>Cek email kamu, ya.</p>
           </div>
           <button class="icon-btn icon-btn--round" type="button" aria-label="Tutup" data-reset-close>
             <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
           </button>
         </div>
-        <div class="co-dialog__body auth-reset__sent">
+        <div class="co-dialog__body auth-reset__sent" data-reset-view="off">
           <svg class="icon auth-reset__icon" aria-hidden="true"><use href="#i-mail"/></svg>
           <p>Untuk sekarang, hubungi CS kami dan sebutkan email akunmu. Nanti kami bantu dari sana, ya.</p>
         </div>
+        <!-- With email on, main.js puts these in (with email off, the dialog has no field at all). -->
+        <template data-reset-ask-tpl>
+        <div class="co-dialog__body" data-reset-view="ask" hidden>
+          <div class="pdp-field">
+            <div class="co-float">
+              <input class="pdp-input" id="reset-email" name="email" type="email" placeholder=" " inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="120" aria-describedby="reset-email-hint">
+              <label class="co-float__label" for="reset-email">Email</label>
+            </div>
+            <p class="pdp-hint" id="reset-email-hint"></p>
+          </div>
+          <p class="co-trouble" role="alert" data-reset-trouble hidden></p>
+        </div>
+        <div class="co-dialog__body auth-reset__sent" data-reset-view="sent" hidden>
+          <svg class="icon auth-reset__icon" aria-hidden="true"><use href="#i-mail"/></svg>
+          <p>Kalau <strong data-reset-sent-to></strong> terdaftar sebagai akun Nexura, link buat bikin password baru udah dikirim ke sana. Link-nya berlaku 30 menit dan cuma bisa dipakai sekali. Nggak nemu? Cek folder spam.</p>
+        </div>
+        </template>
         <div class="co-dialog__foot auth-reset__foot">
-          <a class="btn btn--primary btn--lg btn--block" href="../hubungi-kami/" target="_blank" rel="noopener" data-cs-link="Halo Nexura, saya lupa password akun saya dan mau minta bantuan reset.">Hubungi CS</a>
+          <a class="btn btn--primary btn--lg btn--block" href="../hubungi-kami/" target="_blank" rel="noopener" data-reset-view="off" data-cs-link="Halo Nexura, saya lupa password akun saya dan mau minta bantuan reset.">Hubungi CS</a>
+          <template data-reset-submit-tpl><button class="btn btn--primary btn--lg btn--block" type="submit" data-reset-view="ask" hidden><span data-btn-label>Kirim Link</span></button></template>
           <button class="link-btn acc-pw__back" type="button" data-reset-close>Tutup</button>
         </div>
-      </div>
+      </form>
+    </dialog>
+
+    <!-- ============ LINK DIALOG ============ -->
+    <!-- What a link from our emails opens (masuk/#reset=... or masuk/#email=..., main.js):
+         a new password, or the change of email being confirmed. -->
+    <dialog class="co-dialog auth-reset" aria-labelledby="link-title" data-link-dialog>
+      <form class="co-dialog__form" novalidate data-link-form>
+        <div class="co-dialog__head">
+          <div class="auth-reset__heading">
+            <h2 class="co-dialog__title" id="link-title" data-link-heading>Password Baru</h2>
+            <p class="auth-reset__lead" data-link-view="pw">Buat password baru yang kuat dan aman. Setelah disimpan, semua perangkat lain yang masuk ke akunmu bakal keluar.</p>
+            <p class="auth-reset__lead" data-link-view="pw-done" hidden>Password baru udah disimpan.</p>
+            <p class="auth-reset__lead" data-link-view="mail-done" hidden>Email akunmu udah diganti.</p>
+            <p class="auth-reset__lead" data-link-view="bad" hidden>Link ini udah nggak berlaku.</p>
+          </div>
+          <button class="icon-btn icon-btn--round" type="button" aria-label="Tutup" data-link-close>
+            <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+          </button>
+        </div>
+        <div class="co-dialog__body" data-link-view="pw">
+          <div class="pdp-field">
+            <div class="co-float auth-pw">
+              <input class="pdp-input" id="link-pw" name="password" type="password" placeholder=" " autocomplete="new-password" maxlength="100" aria-describedby="link-pw-hint">
+              <label class="co-float__label" for="link-pw">Password baru (minimal 8 karakter)</label>
+              <button class="icon-btn auth-pw__toggle" type="button" aria-controls="link-pw" aria-pressed="false" aria-label="Tampilkan password" data-pw-toggle>
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-eye"/></svg>
+              </button>
+            </div>
+            <p class="pdp-hint" id="link-pw-hint"></p>
+          </div>
+          <div class="pdp-field">
+            <div class="co-float auth-pw">
+              <input class="pdp-input" id="link-pw2" name="password2" type="password" placeholder=" " autocomplete="new-password" maxlength="100" aria-describedby="link-pw2-hint">
+              <label class="co-float__label" for="link-pw2">Ulangi password baru</label>
+              <button class="icon-btn auth-pw__toggle" type="button" aria-controls="link-pw2" aria-pressed="false" aria-label="Tampilkan password" data-pw-toggle>
+                <svg class="icon icon--sm" aria-hidden="true"><use href="#i-eye"/></svg>
+              </button>
+            </div>
+            <p class="pdp-hint" id="link-pw2-hint"></p>
+          </div>
+          <p class="co-trouble" role="alert" data-link-trouble hidden></p>
+        </div>
+        <div class="co-dialog__body auth-reset__sent" data-link-view="pw-done" hidden>
+          <svg class="icon auth-reset__icon" aria-hidden="true"><use href="#i-check"/></svg>
+          <p>Kamu udah masuk lagi pakai password baru. Perangkat lain yang tadinya masuk ke akunmu udah dikeluarkan.</p>
+        </div>
+        <div class="co-dialog__body auth-reset__sent" data-link-view="mail-done" hidden>
+          <svg class="icon auth-reset__icon" aria-hidden="true"><use href="#i-check"/></svg>
+          <p>Mulai sekarang, masuk pakai <strong data-link-new-email></strong>.</p>
+        </div>
+        <div class="co-dialog__body auth-reset__sent" data-link-view="bad" hidden>
+          <svg class="icon auth-reset__icon" aria-hidden="true"><use href="#i-alert"/></svg>
+          <p data-link-bad-text>Link-nya udah dipakai atau udah lewat 30 menit.</p>
+        </div>
+        <div class="co-dialog__foot auth-reset__foot">
+          <button class="btn btn--primary btn--lg btn--block" type="submit" data-link-view="pw"><span data-btn-label>Simpan Password</span></button>
+          <a class="btn btn--primary btn--lg btn--block" href="../akun/" data-link-view="pw-done" hidden>Ke Akun</a>
+          <button class="btn btn--primary btn--lg btn--block" type="button" data-link-view="mail-done" data-link-close hidden>Oke</button>
+          <button class="btn btn--primary btn--lg btn--block" type="button" data-link-view="bad" data-link-again hidden>Minta Link Baru</button>
+          <button class="link-btn acc-pw__back" type="button" data-link-view="bad" data-link-close hidden>Tutup</button>
+        </div>
+      </form>
     </dialog>
   </main>
 
@@ -345,6 +429,6 @@
   <div class="sr-only" aria-live="polite" data-live></div>
 
   <script src="../assets/js/data.js?v=20261208190000"></script>
-  <script src="../assets/js/main.js?v=20261215190000"></script>
+  <script src="../assets/js/main.js?v=20261216090000"></script>
 </body>
 </html>

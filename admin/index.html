@@ -203,6 +203,7 @@
       <button role="tab" id="tab-stock" aria-selected="false" aria-controls="stock">Stok</button>
       <button role="tab" id="tab-team" aria-selected="false" aria-controls="team">Tim</button>
       <button role="tab" id="tab-jubelio" aria-selected="false" aria-controls="jubelio">Jubelio</button>
+      <button role="tab" id="tab-mail" aria-selected="false" aria-controls="mail">Email</button>
     </div>
 
     <div id="orders" role="tabpanel" aria-labelledby="tab-orders">
@@ -253,6 +254,20 @@
       </form>
     </div>
 
+    <div id="mail" role="tabpanel" aria-labelledby="tab-mail" hidden>
+      <p class="note" id="mail-state">Memuat…</p>
+      <div class="field">
+        <h2>Email terakhir</h2>
+        <p class="note" id="mail-log-note"></p>
+        <ul class="team" id="mail-log"></ul>
+      </div>
+      <div class="field" id="mail-outbox-box" hidden>
+        <h2>Kotak keluar (tidak benar-benar dikirim)</h2>
+        <p class="note">Di website percobaan, email nggak dikirim ke siapa pun. Isinya ditaruh di sini supaya link-nya bisa dicoba.</p>
+        <ul class="team" id="mail-outbox"></ul>
+      </div>
+    </div>
+
     <div id="jubelio" role="tabpanel" aria-labelledby="tab-jubelio" hidden>
       <p class="note" id="jb-state">Memuat…</p>
       <p class="msg bad" id="jb-sync-error" role="status"></p>
@@ -288,6 +303,6 @@
   </section>
 </main>
 
-<script src="admin.js?v=20261215180000"></script>
+<script src="admin.js?v=20261216090000"></script>
 </body>
 </html>
