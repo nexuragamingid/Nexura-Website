@@ -110,6 +110,12 @@
   const csLink = (text) => (store && store.whatsapp
     ? `https://wa.me/${store.whatsapp}?text=${encodeURIComponent(text)}`
     : `${SITE}hubungi-kami/`);
+  // A showcase banner whose file has not been added yet drops out instead of leaving a broken
+  // frame. Load errors do not bubble, so this listens in the capture phase; an inline onerror
+  // attribute would be refused by the page's Content-Security-Policy.
+  document.addEventListener('error', (e) => {
+    if (e.target instanceof HTMLImageElement && e.target.hasAttribute('data-drop-broken')) e.target.remove();
+  }, true);
   $$('[data-cs-link]').forEach((a) => {
     a.href = csLink(a.dataset.csLink || 'Halo Nexura, saya mau tanya.');
     if (!(store && store.whatsapp)) { a.removeAttribute('target'); a.removeAttribute('rel'); } // our own page: same tab
@@ -2942,7 +2948,7 @@
       // in the middle of the stack.
       p.showcase ? `
         <div class="showcase">${p.showcase.map((s) => `
-          <img src="${galleryImg(s.image)}" alt="${escapeHtml(s.alt)}" width="800" height="800" loading="lazy" decoding="async" onerror="this.remove()">`).join('')}
+          <img src="${galleryImg(s.image)}" alt="${escapeHtml(s.alt)}" width="800" height="800" loading="lazy" decoding="async" data-drop-broken>`).join('')}
         </div>` : '',
       ...(p.sections || []).map((sec) => `
         ${sec.text ? `<p class="prose">${escapeHtml(sec.text)}</p>` : ''}`),
