@@ -83,17 +83,11 @@ database_id = "7fdf162d-8ee5-4b79-b7e3-4d35494f60da"
 [env.production.triggers]
 crons = ["*/5 * * * *"]
 
-# EMAIL (Cloudflare Email Service): OFF until the domain is onboarded for sending.
-# Until the binding below exists, the shop sends no email and the pages keep saying that a
-# password reset or a change of email has to go through customer service.
-# To turn it on (once only):
-#   1. Cloudflare dashboard > Compute > Email Service > Email Sending > Onboard Domain >
-#      choose nexuragear.com > Done. Cloudflare adds the DNS records itself (on cf-bounce.
-#      nexuragear.com, plus a DMARC record if there is none); support@ forwarding through Email
-#      Routing is not touched. Wait until Email Sending > Settings lists the records (usually
-#      5-15 minutes).
-#   2. Remove the # in front of the three lines below and deploy production as usual.
-#   3. Optionally set ORDER_ALERT_TO above, then place a small test order.
-# [[env.production.send_email]]
-# name = "EMAIL"
-# allowed_sender_addresses = ["noreply@nexuragear.com"]
+# EMAIL (Cloudflare Email Service): the binding the Worker sends with (env.EMAIL.send), allowed
+# to send only as noreply@nexuragear.com. nexuragear.com is onboarded in the dashboard
+# (Compute > Email Service > Email Sending). The shop sends only from production: a staging
+# Worker never sends, binding or not (src/mail.js), so there is no binding above.
+# To switch sending off again: put a # in front of these three lines and deploy production.
+[[env.production.send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["noreply@nexuragear.com"]
