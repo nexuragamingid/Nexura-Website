@@ -37,6 +37,14 @@ DUITKU_ENV = "sandbox"  # staging pays through Duitku's sandbox, never the live 
 # in Jubelio). Nothing in this file switches it on. See docs/jubelio-notes.md.
 # Careful on staging: with them set, practice orders paid here become real Jubelio sales orders.
 
+# Email: staging never sends real mail. With MAIL_OUTBOX = "yes" every email the shop would send
+# (order news, password reset, change of email) is written to the outbox instead, which the
+# admin page shows under the Email tab, so testers can open the links without anyone being
+# emailed. Do not add a send_email binding here: a Worker that is not production ignores it.
+MAIL_OUTBOX = "yes"
+# The team's "new paid order" email, comma-separated (empty: none). Outbox only, on staging.
+ORDER_ALERT_TO = ""
+
 # The staging database in the Cloudflare account (the id is an address, not a secret).
 [[d1_databases]]
 binding = "DB"
@@ -61,6 +69,11 @@ DUITKU_ENV = "production"   # the live gateway. No DEMO_PAYMENTS here: nothing i
 # DUITKU_MERCHANT_CODE and DUITKU_API_KEY of the LIVE Duitku project (not the sandbox one).
 # Until both are set the shop refuses to create orders.
 # Jubelio: the same four settings as described above, set on THIS Worker in the dashboard.
+# Links in emails point here (the scheduled job has no request to take the address from).
+SITE_URL = "https://nexuragear.com"
+# Who gets the "new paid order" email: plain addresses, comma-separated, typed here in this
+# file (empty: nobody), e.g. ORDER_ALERT_TO = "gudang@gmail.com, owner@gmail.com"
+ORDER_ALERT_TO = ""
 
 [[env.production.d1_databases]]
 binding = "DB"
@@ -69,3 +82,18 @@ database_id = "7fdf162d-8ee5-4b79-b7e3-4d35494f60da"
 
 [env.production.triggers]
 crons = ["*/5 * * * *"]
+
+# EMAIL (Cloudflare Email Service): OFF until the domain is onboarded for sending.
+# Until the binding below exists, the shop sends no email and the pages keep saying that a
+# password reset or a change of email has to go through customer service.
+# To turn it on (once only):
+#   1. Cloudflare dashboard > Compute > Email Service > Email Sending > Onboard Domain >
+#      choose nexuragear.com > Done. Cloudflare adds the DNS records itself (on cf-bounce.
+#      nexuragear.com, plus a DMARC record if there is none); support@ forwarding through Email
+#      Routing is not touched. Wait until Email Sending > Settings lists the records (usually
+#      5-15 minutes).
+#   2. Remove the # in front of the three lines below and deploy production as usual.
+#   3. Optionally set ORDER_ALERT_TO above, then place a small test order.
+# [[env.production.send_email]]
+# name = "EMAIL"
+# allowed_sender_addresses = ["noreply@nexuragear.com"]

@@ -17,7 +17,10 @@ stop_server() { # the server runs in its own process group (setsid), so its work
 }
 start_server() { # $1: extra lines for .dev.vars
   stop_server
-  printf 'SENSI_PEPPER="%s"\n%s\n' "$PEPPER" "${1:-}" > .dev.vars
+  # Email is off unless a run asks for the outbox (wrangler.toml turns it on for staging).
+  local mail='MAIL_OUTBOX="no"'
+  case "${1:-}" in *MAIL_OUTBOX*) mail='';; esac
+  printf 'SENSI_PEPPER="%s"\n%s\n%s\n' "$PEPPER" "$mail" "${1:-}" > .dev.vars
   setsid npx wrangler dev --local --port $PORT --inspector-port $((PORT + 1000)) >> out/dev.log 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 40); do curl -s -o /dev/null --noproxy '*' "$BASE/api/me" && return; sleep 1; done
@@ -48,6 +51,18 @@ DUITKU_BASE_URL=\"$MOCK\""
 start_server "$GATEWAY_VARS"
 npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
 node test/duitku.test.mjs "$BASE" "$MOCK" $DCODE $DKEY
+# Email with it off (as above): nothing is sent or logged, the reset and change of email refuse.
+node test/mail.test.mjs off "$BASE" "$MOCK"
+
+# Email into the outbox (test/mail.test.mjs reads it), with the gateway stand-in for payments.
+MAIL_VARS="MAIL_OUTBOX=\"yes\"
+ORDER_ALERT_TO=\"tim.toko@example.com, gudang@example.com\""
+start_server "$GATEWAY_VARS
+$MAIL_VARS"
+npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
+node test/mail.test.mjs on "$BASE" "$MOCK"
+# The real sending code with a stand-in binding (the Worker's code run directly).
+node --no-warnings test/mail-send.test.mjs
 
 # A production Worker with no gateway keys and the practice setting wrongly left on.
 start_server 'ENVIRONMENT="production"
@@ -75,6 +90,7 @@ JUBELIO_WEBHOOK_SECRET=\"$JKEY\"
 JUBELIO_LOCATION=\"Website\"
 JUBELIO_BASE_URL=\"$MOCK\"
 JUBELIO_TIMEOUT_MS=\"3000\"
+MAIL_OUTBOX=\"yes\"
 JUBELIO_SKU_MAP_TEST='{\"vortex/merah\":\"SJP-RED-01\",\"vortex/biru\":\"SJP-BLUE-02\",\"vortex/ungu\":\"SJP-PURPLE-03\",\"hydrogel-matte/fullscreen\":\"T-SHARED\",\"hydrogel-matte/case-friendly\":\"T-SHARED\",\"iceglow/hitam\":\"FCI-HITAM\",\"iceglow/pink\":\"T-NOT-IN-JUBELIO\"}'"
   npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
   node --no-warnings test/jubelio.test.mjs on "$BASE" "$MOCK" "$JKEY" "$JEMAIL" "$JPASS"
@@ -105,6 +121,11 @@ if [ "${1:-}" = "pages" ]; then
   start_server "$GATEWAY_VARS"
   npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
   node test/duitku-pages.mjs "$BASE" "$MOCK" "$2"
+  # Lupa password, Ganti Email and the admin's Email tab with email on (into the outbox).
+  start_server "DEMO_PAYMENTS=\"yes\"
+$MAIL_VARS"
+  npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
+  node test/mail-pages.mjs "$BASE" "$2"
   jubelio_checks "$2"
   # Last: every page once more under the content policy (Jubelio off again, as on the live shop today).
   start_server "$GATEWAY_VARS"

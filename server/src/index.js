@@ -10,12 +10,18 @@
  * Jubelio (stock, sales orders, shipping status; src/jubelio.js and src/jubelio-sync.js) is
  * switched on by its settings alone. Without them `jubelio.configured` is false and every
  * line below that mentions it does what it did before.
+ *
+ * Email (order news, the team's alert, password reset, email change; src/mail.js) is the same:
+ * `mailer.configured` is false without the EMAIL binding on the real shop (or MAIL_OUTBOX on
+ * staging), and then nothing is sent and the pages say a reset is not available yet. Mail is
+ * sent behind the answer and a failed send never fails the request or job that asked for it.
  */
 
 import { VERSION, SCHEMA, MIGRATIONS, SEED } from './generated.js';
 import * as duitku from './duitku.js';
 import * as jubelio from './jubelio.js';
 import * as jubelioSync from './jubelio-sync.js';
+import * as mailer from './mail.js';
 
 const SESSION_COOKIE = 'nx_session';
 const GUEST_COOKIE = 'nx_guest';
@@ -215,6 +221,13 @@ async function requireAdmin(ctx) {
 }
 const publicUser = (u) => ({ email: u.email, name: u.name, phone: u.phone, birth: u.birth || '', created: u.created_at, pwChanged: u.pw_changed || null, ...(u.is_admin ? { admin: true } : {}) });
 
+/* Who an email is sent for, and how. From a request, mail goes out after the answer (ctx.later);
+   from the scheduled job, in line. Links in it point at SITE_URL when set (the real shop's
+   domain), else at the address the request came to. */
+const siteOrigin = (env, fallback) => String(env.SITE_URL || fallback || 'https://nexuragear.com').replace(/\/+$/, '');
+const requestMailer = (ctx) => ({ env: ctx.env, origin: siteOrigin(ctx.env, ctx.url.origin), run(work) { ctx.later.push(work); } });
+const jobMailer = (env) => ({ env, origin: siteOrigin(env), async run(work) { try { await work(); } catch (e) { console.error(`mail: ${e && e.name}`); } } });
+
 const guestId = (ctx) => {
   const id = cookies(ctx.request)[GUEST_COOKIE];
   return id && /^[0-9a-f]{32}$/.test(id) ? id : null;
@@ -351,6 +364,123 @@ async function changePassword(ctx) {
     ctx.db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').bind(user.id, user.token_hash),
   ]);
   return json(ctx, 200, { ok: true, pwChanged: now });
+}
+
+/* ------------------------------ links by email: reset, change of email ------------------------------ */
+
+const LINK_MINUTES = 30;
+
+/* Lupa password. The answer is the same whether or not the address has an account: the
+   look-up, the link and the email all happen after the answer has gone (ctx.later), and the
+   limits count every address alike. Off (503) while email cannot be sent: the pages then say
+   a reset is not available yet. */
+async function forgotPassword(ctx) {
+  const body = await readBody(ctx.request);
+  const addr = email(body.email);
+  if (!mailer.configured(ctx.env)) throw new HttpError(503, 'mail_unavailable');
+  const [byMail, byIp] = await ctx.db.batch([attemptsQuery(ctx.db, `forgot:${addr}`, HOUR), attemptsQuery(ctx.db, `forgot:ip:${ctx.ip}`, HOUR)]);
+  if (byMail.results[0].n >= 3 || byIp.results[0].n >= 10) throw new HttpError(429, 'too_many_attempts');
+  await ctx.db.batch([recordQuery(ctx.db, `forgot:${addr}`), recordQuery(ctx.db, `forgot:ip:${ctx.ip}`)]);
+  const m = requestMailer(ctx);
+  m.run(() => sendResetLink(m, addr));
+  return json(ctx, 200, { ok: true });
+}
+async function newLink(db, kind, userId, newEmail = null) {
+  const token = randomHex(32);
+  const hash = await sha256(token);
+  const now = Date.now();
+  await db.prepare('INSERT INTO auth_tokens (token_hash, kind, user_id, new_email, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(hash, kind, userId, newEmail, now, now + LINK_MINUTES * MIN).run();
+  return { token, event: `${kind}:${hash.slice(0, 24)}` };
+}
+async function sendResetLink(m, addr) {
+  const user = await m.env.DB.prepare('SELECT id, email FROM users WHERE email = ?').bind(addr).first();
+  if (!user) return;
+  const link = await newLink(m.env.DB, 'reset', user.id);
+  await mailer.passwordReset(m.env, { event: link.event, to: user.email, link: `${m.origin}/masuk/#reset=${link.token}` });
+}
+
+/* Takes a link's token: unused, not expired, of this kind, and only once (one statement marks
+   it used, so two clicks at the same moment cannot both pass). Wrong tokens count towards a
+   limit per address. */
+async function takeLink(ctx, kind, token) {
+  await limit(ctx.db, `link:ip:${ctx.ip}`, 20, 15 * MIN);
+  const hash = typeof token === 'string' && /^[0-9a-f]{64}$/.test(token) ? await sha256(token) : null;
+  const now = Date.now();
+  const row = hash && await ctx.db.prepare('UPDATE auth_tokens SET used_at = ?1 WHERE token_hash = ?2 AND kind = ?3 AND used_at IS NULL AND expires_at > ?1 RETURNING user_id, new_email')
+    .bind(now, hash, kind).first();
+  if (!row) {
+    await record(ctx.db, `link:ip:${ctx.ip}`);
+    throw new HttpError(400, 'invalid_link');
+  }
+  return { ...row, hash };
+}
+
+/* The page behind the reset link: a new password (the same rules as sign-up). Every session of
+   the account ends, every other reset link dies, and this browser is signed in. */
+async function resetPassword(ctx) {
+  const body = await readBody(ctx.request);
+  const next = password(body.password); // checked first, so a too-short password does not use up the link
+  const link = await takeLink(ctx, 'reset', body.token);
+  const salt = randomHex(16);
+  const now = Date.now();
+  const session = await newSession(ctx, link.user_id);
+  await ctx.db.batch([
+    ctx.db.prepare('UPDATE users SET pw_hash = ?, pw_salt = ?, pw_iter = ?, pw_changed = ? WHERE id = ?')
+      .bind(await hashPassword(next, salt, PBKDF2_ITERATIONS), salt, PBKDF2_ITERATIONS, now, link.user_id),
+    ctx.db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(link.user_id),
+    ctx.db.prepare("UPDATE auth_tokens SET used_at = ? WHERE user_id = ? AND kind = 'reset' AND used_at IS NULL").bind(now, link.user_id),
+    ...session.statements,
+  ]);
+  session.begin();
+  const user = await ctx.db.prepare('SELECT * FROM users WHERE id = ?').bind(link.user_id).first();
+  return json(ctx, 200, { user: publicUser(user) });
+}
+
+/* Ganti Email: the new address and the current password. Nothing changes yet: a link goes to
+   the new address, and the change happens when it is opened. An address that already has an
+   account is refused (sign-up says as much already), and only after the password is right. */
+async function requestEmailChange(ctx) {
+  const user = await requireUser(ctx);
+  const body = await readBody(ctx.request);
+  const next = email(body.email);
+  if (!mailer.configured(ctx.env)) throw new HttpError(503, 'mail_unavailable');
+  await limit(ctx.db, `pw:${user.id}`, 5, 15 * MIN);
+  await limit(ctx.db, `mailchange:${user.id}`, 5, HOUR);
+  const row = await ctx.db.prepare('SELECT pw_hash, pw_salt, pw_iter FROM users WHERE id = ?').bind(user.id).first();
+  const current = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
+  if (!safeEqual(await hashPassword(current, row.pw_salt, row.pw_iter), row.pw_hash)) {
+    await record(ctx.db, `pw:${user.id}`);
+    throw new HttpError(401, 'wrong_password');
+  }
+  if (next === user.email) throw bad('same_email');
+  await record(ctx.db, `mailchange:${user.id}`);
+  if (await ctx.db.prepare('SELECT 1 AS x FROM users WHERE email = ?').bind(next).first()) throw new HttpError(409, 'email_exists');
+  const link = await newLink(ctx.db, 'email', user.id, next);
+  const m = requestMailer(ctx);
+  m.run(() => mailer.emailConfirm(m.env, { event: link.event, to: next, link: `${m.origin}/masuk/#email=${link.token}` }));
+  return json(ctx, 200, { ok: true });
+}
+
+/* The link in that email: the account's sign-in address becomes the new one, and the old
+   address is told. Works from any browser, signed in or not. */
+async function confirmEmailChange(ctx) {
+  const body = await readBody(ctx.request);
+  const link = await takeLink(ctx, 'email', body.token);
+  const before = await ctx.db.prepare('SELECT email FROM users WHERE id = ?').bind(link.user_id).first();
+  if (!before) throw new HttpError(400, 'invalid_link');
+  try {
+    await ctx.db.batch([
+      ctx.db.prepare('UPDATE users SET email = ? WHERE id = ?').bind(link.new_email, link.user_id),
+      ctx.db.prepare("UPDATE auth_tokens SET used_at = ? WHERE user_id = ? AND kind = 'email' AND used_at IS NULL").bind(Date.now(), link.user_id),
+    ]);
+  } catch (e) {
+    if (!String(e.message).includes('UNIQUE')) throw e;
+    throw new HttpError(409, 'email_exists'); // someone signed up with it in the meantime
+  }
+  const m = requestMailer(ctx);
+  m.run(() => mailer.emailChanged(m.env, { event: `email_changed:${link.hash.slice(0, 24)}`, to: before.email, newEmail: link.new_email }));
+  return json(ctx, 200, { ok: true, email: link.new_email });
 }
 
 async function getAddresses(ctx) {
@@ -608,6 +738,9 @@ async function createOrder(ctx) {
     if (String(e.message).includes('CHECK')) throw new HttpError(409, 'out_of_stock');
     throw e;
   }
+  // "Waiting for payment", with the link and the deadline (once per order: see mail.deliver).
+  const m = requestMailer(ctx);
+  m.run(() => mailer.orderPlaced(m.env, m.origin, id));
   return json(ctx, 201, { order: await readOrder(ctx.db, id, holder), now: Date.now() });
 }
 
@@ -658,7 +791,17 @@ async function listOrders(ctx) {
    With Jubelio on, the same statement that makes the order paid also puts it in the queue for
    Jubelio (jubelio_state 'queued'): being paid never waits for Jubelio, and an order paid while
    Jubelio was off is never sent there later. */
-async function settlePayment(db, id, ref, env) {
+async function settlePayment(db, id, ref, env, sender) {
+  const result = await settleOnly(db, id, ref, env);
+  // Paid just now (on time or late): the buyer's "payment received" and the team's alert.
+  // 'already' sends nothing, and each email is also kept to once per order by its event key.
+  if (sender && (result === 'paid' || result === 'late')) {
+    await sender.run(() => mailer.orderPaid(sender.env, sender.origin, id));
+    await sender.run(() => mailer.teamAlert(sender.env, sender.origin, id));
+  }
+  return result;
+}
+async function settleOnly(db, id, ref, env) {
   const now = Date.now();
   const queue = env && jubelio.configured(env) ? 'queued' : null;
   const res = await db.prepare("UPDATE orders SET status = 'paid', paid_at = ?, gateway_ref = COALESCE(?, gateway_ref), jubelio_state = COALESCE(?, jubelio_state) WHERE id = ? AND status = 'pending'").bind(now, ref, queue, id).run();
@@ -687,7 +830,7 @@ async function settlePayment(db, id, ref, env) {
    started behind the answer (never before it, never part of it): if that attempt fails or
    cannot run, the scheduled job delivers the order. */
 async function settle(ctx, id, ref) {
-  const result = await settlePayment(ctx.db, id, ref, ctx.env);
+  const result = await settlePayment(ctx.db, id, ref, ctx.env, requestMailer(ctx));
   if ((result === 'paid' || result === 'late') && jubelio.configured(ctx.env)) ctx.later.push(() => jubelioSync.deliverOrders(jubelio.client(ctx.env), { id }));
   return result;
 }
@@ -731,7 +874,7 @@ async function reconcile(env) {
   ).bind(Date.now() - RECONCILE_WINDOW).all();
   for (const order of results) {
     const asked = await duitku.status(env, order.id);
-    if (asked.state === 'paid' && asked.amount === order.total) await settlePayment(env.DB, order.id, asked.reference, env);
+    if (asked.state === 'paid' && asked.amount === order.total) await settlePayment(env.DB, order.id, asked.reference, env, jobMailer(env));
   }
 }
 
@@ -875,16 +1018,21 @@ async function adminSummary(ctx) {
 // Paid -> shipped, with the courier's tracking number. Nothing else can be changed from here:
 // in particular an order cannot be marked paid by hand.
 // The one statement that does it, used by the admin's "Tandai dikirim" and by Jubelio's news
-// that an order has shipped. Answers whether the order was paid and is now shipped.
-async function markShipped(db, id, tracking) {
+// that an order has shipped. Answers whether the order was paid and is now shipped. The
+// buyer's "shipped" email (courier, tracking number) goes from here, so both send it.
+async function markShipped(db, id, tracking, sender) {
   const res = await db.prepare("UPDATE orders SET status = 'shipped', shipped_at = ?, tracking_no = ? WHERE id = ? AND status = 'paid'").bind(Date.now(), tracking, id).run();
-  return res.meta.changes === 1;
+  if (res.meta.changes !== 1) return false;
+  if (sender) await sender.run(() => mailer.orderShipped(sender.env, sender.origin, id));
+  return true;
 }
+// markShipped in the shape Jubelio's code calls it, (db, id, tracking), with the mail sender bound.
+const shipperFor = (sender) => (db, id, tracking) => markShipped(db, id, tracking, sender);
 async function adminShip(ctx, id) {
   await requireAdmin(ctx);
   const body = await readBody(ctx.request);
   const tracking = text(body.tracking, 'tracking', 4, 60);
-  if (!await markShipped(ctx.db, id, tracking)) throw new HttpError(409, 'not_paid');
+  if (!await markShipped(ctx.db, id, tracking, requestMailer(ctx))) throw new HttpError(409, 'not_paid');
   return json(ctx, 200, { ok: true });
 }
 
@@ -977,6 +1125,24 @@ async function adminSetStock(ctx) {
   return adminStock(ctx);
 }
 
+/* The admin page's Email tab: whether mail is on, and the last messages (to whom, masked). On
+   staging, where nothing is really sent, also the outbox itself, so a tester can open a link. */
+async function adminMail(ctx) {
+  await requireAdmin(ctx);
+  const how = mailer.mode(ctx.env);
+  const { results } = await ctx.db.prepare('SELECT at, kind, to_addr, order_id, status, error FROM mail_log ORDER BY id DESC LIMIT 20').all();
+  const out = {
+    mode: how,
+    alerts: mailer.alertList(ctx.env).length,
+    log: results.map((r) => ({ at: r.at, kind: r.kind, to: mailer.mask(r.to_addr), order: r.order_id, status: r.status, ...(r.error ? { error: String(r.error).split(':')[0] } : {}) })),
+  };
+  if (how === 'outbox') {
+    const { results: box } = await ctx.db.prepare('SELECT at, to_addr, subject, body FROM mail_outbox ORDER BY id DESC LIMIT 20').all();
+    out.outbox = box.map((r) => ({ at: r.at, to: mailer.mask(r.to_addr), subject: r.subject, body: r.body }));
+  }
+  return json(ctx, 200, out);
+}
+
 /* ------------------------------ Jubelio ------------------------------ */
 
 // Everything the scheduled job does for Jubelio. Each part stands alone: one failing (or
@@ -986,7 +1152,7 @@ async function jubelioRound(env, { force = false } = {}) {
   const part = async (work) => { try { await work(); } catch (e) { console.error(`jubelio round: ${e && e.name ? e.name : 'error'}`); } };
   await part(() => jubelioSync.deliverOrders(c, { force }));
   await part(() => jubelioSync.syncStock(c, { force }));
-  await part(() => jubelioSync.checkShipments(c, markShipped));
+  await part(() => jubelioSync.checkShipments(c, shipperFor(jobMailer(env))));
 }
 
 // The admin page's Jubelio tab: on or off, and when on, how things stand.
@@ -1037,7 +1203,7 @@ async function jubelioWebhook(ctx) {
     if (action === 'update-qty') {
       ctx.later.push(() => jubelioSync.stockChanged(jubelio.client(ctx.env), body));
     } else if (action === 'update-salesorder') {
-      await jubelioSync.applySalesOrder(ctx.db, body, markShipped);
+      await jubelioSync.applySalesOrder(ctx.db, body, shipperFor(requestMailer(ctx)));
     }
     await jubelio.setState(ctx.db, 'webhook_ok', { at: Date.now(), action: action.slice(0, 40) });
   }
@@ -1050,7 +1216,13 @@ const routes = [
   ['POST', /^\/api\/auth\/signup$/, signUp],
   ['POST', /^\/api\/auth\/login$/, signIn],
   ['POST', /^\/api\/auth\/logout$/, signOut],
-  ['GET', /^\/api\/me$/, async (ctx) => { const u = await currentUser(ctx); return json(ctx, 200, { user: u ? publicUser(u) : null }); }],
+  // `mail`: whether email can be sent, so the pages know whether to offer a reset by email.
+  ['GET', /^\/api\/me$/, async (ctx) => { const u = await currentUser(ctx); return json(ctx, 200, { user: u ? publicUser(u) : null, ...(mailer.configured(ctx.env) ? { mail: true } : {}) }); }],
+  ['POST', /^\/api\/auth\/forgot$/, forgotPassword],
+  ['POST', /^\/api\/auth\/reset$/, resetPassword],
+  ['POST', /^\/api\/auth\/confirm-email$/, confirmEmailChange],
+  ['POST', /^\/api\/me\/email$/, requestEmailChange],
+  ['GET', /^\/api\/admin\/mail$/, adminMail],
   ['PATCH', /^\/api\/me$/, updateMe],
   ['POST', /^\/api\/me\/password$/, changePassword],
   ['GET', /^\/api\/me\/addresses$/, getAddresses],
@@ -1080,7 +1252,7 @@ const routes = [
 export default {
   async fetch(request, env, execution) {
     const url = new URL(request.url);
-    // `later`: work to finish after the answer has gone out (Jubelio only; empty otherwise).
+    // `later`: work to finish after the answer has gone out (Jubelio, email; empty otherwise).
     const ctx = { request, env, url, db: env.DB, setCookies: [], ip: request.headers.get('CF-Connecting-IP') || 'local', later: [] };
     try {
       if (!url.pathname.startsWith('/api/')) throw new HttpError(404, 'not_found');
@@ -1101,8 +1273,11 @@ export default {
       console.error(e); // details stay in the log; the visitor gets nothing to learn from
       return json(ctx, 500, { error: 'server_error' });
     } finally {
-      if (ctx.later.length && execution && typeof execution.waitUntil === 'function') {
-        execution.waitUntil((async () => { for (const work of ctx.later) { try { await work(); } catch (e) { console.error(`after the answer: ${e && e.name ? e.name : 'error'}`); } } })());
+      if (ctx.later.length) {
+        const after = (async () => { for (const work of ctx.later) { try { await work(); } catch (e) { console.error(`after the answer: ${e && e.name ? e.name : 'error'}`); } } })();
+        // With no execution context to hold it open (the Worker's code run directly, in a
+        // test), the work is finished before the answer is handed back.
+        if (execution && typeof execution.waitUntil === 'function') execution.waitUntil(after); else await after;
       }
     }
   },
@@ -1116,6 +1291,8 @@ export default {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Date.now()),
       env.DB.prepare('DELETE FROM rate_events WHERE at < ?').bind(Date.now() - DAY),
+      env.DB.prepare('DELETE FROM auth_tokens WHERE expires_at < ?').bind(Date.now() - DAY),
+      env.DB.prepare('DELETE FROM mail_outbox WHERE at < ?').bind(Date.now() - 7 * DAY),
     ]);
     // Last, so that nothing above waits for Jubelio: paid orders are delivered to it, the
     // stock of mapped items follows it, and delivered orders are asked about.

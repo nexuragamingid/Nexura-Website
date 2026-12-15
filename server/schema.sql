@@ -212,3 +212,41 @@ CREATE TABLE IF NOT EXISTS jubelio_state (
   key    TEXT PRIMARY KEY,
   value  TEXT NOT NULL
 );
+
+-- Email (src/mail.js). One row per message, under the event it belongs to ("order_paid:NXR-...",
+-- "reset:<id>"): the event key is claimed before anything is sent, so one event never sends
+-- twice. No message bodies here: what was sent, to whom, and how it went.
+CREATE TABLE IF NOT EXISTS mail_log (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  event     TEXT NOT NULL UNIQUE,
+  kind      TEXT NOT NULL,              -- order_placed, order_paid, order_shipped, team_alert, password_reset, email_confirm, email_changed
+  to_addr   TEXT NOT NULL,              -- comma-separated when more than one
+  order_id  TEXT,
+  status    TEXT NOT NULL,              -- 'sending', then 'sent', 'outbox' (not really sent) or 'failed'
+  error     TEXT,
+  at        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mail_log_at ON mail_log(at);
+-- Where mail goes instead of being sent, on staging and in the tests (MAIL_OUTBOX = "yes").
+-- Never written on the real shop. Cleared after a week by the scheduled job.
+CREATE TABLE IF NOT EXISTS mail_outbox (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  event    TEXT NOT NULL,
+  to_addr  TEXT NOT NULL,
+  subject  TEXT NOT NULL,
+  body     TEXT NOT NULL,
+  at       INTEGER NOT NULL
+);
+-- Single-use links sent by email: 'reset' (a new password) and 'email' (confirm a new sign-in
+-- address, held in new_email). Only a hash of the token is kept, so a copy of this table opens
+-- nothing. Valid until expires_at, and once (used_at).
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  token_hash  TEXT PRIMARY KEY,
+  kind        TEXT NOT NULL,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  new_email   TEXT,
+  created_at  INTEGER NOT NULL,
+  expires_at  INTEGER NOT NULL,
+  used_at     INTEGER
+);
+CREATE INDEX IF NOT EXISTS auth_tokens_user ON auth_tokens(user_id, kind);

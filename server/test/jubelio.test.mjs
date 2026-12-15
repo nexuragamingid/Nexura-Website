@@ -367,6 +367,10 @@ seen = await adminOrder(o.id);
 check('an older message arriving late does not take it back', r.status === 200 && seen.status === 'shipped' && seen.tracking === 'JX1234567890');
 r = await hook({ action: 'update-salesorder', id: await soId(o.id), with: { tracking_no: 'LAIN-0000001' } });
 check('...nor does a later one rewrite the tracking number', (await adminOrder(o.id)).tracking === 'JX1234567890');
+// The buyer's "shipped" email goes from the same function as the admin's (MAIL_OUTBOX is on here).
+const shippedMail = (id) => rows(`SELECT body FROM mail_outbox WHERE event = 'order_shipped:${id}'`);
+const mailed = await until(() => shippedMail(o.id).length > 0);
+check('shipped through Jubelio: the buyer gets the "shipped" email, with the tracking number, once', mailed && shippedMail(o.id).length === 1 && shippedMail(o.id)[0].body.includes('JX1234567890'), JSON.stringify(shippedMail(o.id)));
 r = await admin('POST', `/api/admin/orders/${lostAnswer.id}/ship`, { tracking: 'MANUAL-0001' });
 check('the admin can still mark a delivered order shipped by hand', r.status === 200 && (await adminOrder(lostAnswer.id)).tracking === 'MANUAL-0001');
 
@@ -375,6 +379,7 @@ await mock('/__ship', { id: await soId(outage.id), tracking_no: 'SICEPAT00099', 
 await tick();
 seen = await adminOrder(outage.id);
 check('a missed webhook: the scheduled job asks Jubelio and marks the order shipped', seen.status === 'shipped' && seen.tracking === 'SICEPAT00099', JSON.stringify({ s: seen.status, t: seen.tracking }));
+check('...and the buyer gets the "shipped" email from the scheduled job too', shippedMail(outage.id).length === 1 && shippedMail(outage.id)[0].body.includes('SICEPAT00099'));
 
 // Cancelled in Jubelio.
 await mock('/__cancel', { id: await soId(held.id) });
