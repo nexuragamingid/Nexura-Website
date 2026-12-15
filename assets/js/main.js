@@ -3824,6 +3824,9 @@
     // An old link: ask for a new one from the same place.
     $('[data-link-again]', linkDialog).addEventListener('click', () => { linkDialog.close(); $('[data-forgot]').click(); });
     (async () => {
+      // First the page's own check of who is signed in, so that it cannot see the email
+      // changing under it (and reload the page) while the link is being used.
+      await meChecked;
       if (kind === 'reset') {
         linkView('pw');
       } else {
