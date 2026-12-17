@@ -11,6 +11,7 @@ const POLICIES = [
   ['pengembalian/', 'Pengembalian & Refund'],
 ];
 const squash = (t) => t.replace(/\s+/g, '');
+const read0 = async (path) => (await fetch(`${BASE}/${path}`)).text();
 // Every page with the site footer (the scan page and the admin page have none).
 const PAGES = ['', 'produk/', 'produk/detail/?id=reflex', 'keranjang/', 'checkout/', 'pembayaran/', 'pembayaran/berhasil/', 'masuk/', 'daftar/', 'akun/', 'faq/', 'hubungi-kami/', ...POLICIES.map(([path]) => path)];
 
@@ -52,6 +53,24 @@ for (const [path, title] of POLICIES) {
 await page.goto(`${BASE}/kebijakan-privasi/`, { waitUntil: 'networkidle0' });
 const privacy = await page.$eval('main', (n) => n.textContent.replace(/\s+/g, ' '));
 check('Kebijakan Privasi states what the site does: hashed passwords, QRIS through Duitku, Cloudflare, both cookies', ['hash', 'Duitku', 'QRIS', 'Cloudflare', 'nx_session', 'nx_guest'].every((w) => privacy.includes(w)));
+
+console.log('The app privacy page and the short contact address');
+{
+  errors.length = 0; broken.length = 0;
+  const res = await page.goto(`${BASE}/appsprivacy/`, { waitUntil: 'networkidle0' });
+  const app = await page.evaluate(() => ({ h1: document.querySelector('main h1')?.textContent.replace(/\s+/g, ''), text: document.querySelector('main').textContent.replace(/\s+/g, ' '), scripted: !!document.querySelector('main h1.is-worded'), header: !!document.querySelector('header.site-header'), footer: !!document.querySelector('footer.site-footer'), overflow: document.documentElement.scrollWidth > window.innerWidth }));
+  check('Privasi Aplikasi Nexura Gear loads with the header and footer, scripts ran, nothing broken, fits a phone', res.status() === 200 && app.h1 === 'PrivasiAplikasiNexuraGear' && app.header && app.footer && app.scripted && errors.length === 0 && broken.length === 0 && !app.overflow, JSON.stringify({ s: res.status(), h1: app.h1, errors, broken }));
+  check('...dated, names the entity and address, the support email, FrostNova, Bluetooth, no account, no internet, and has an English version', /Terakhir diperbarui: 17 Desember 2026/.test(app.text) && ['CV Nexura Gaming Indonesia', 'Ruko Melody 2 Summarecon Serpong MLDD No. 27, Medang, Pagedangan, Kab. Tangerang, Banten 15334', 'support@nexuragear.com', 'FrostNova', 'Bluetooth', 'nggak butuh akun', 'nggak terhubung ke internet', 'English version', 'does not connect to the internet'].every((w) => app.text.includes(w)));
+  await page.screenshot({ path: `${OUT}/appsprivacy.png`, fullPage: true });
+  const linked = await read0('kebijakan-privasi/');
+  check('the website privacy page links to it', linked.includes('../appsprivacy/'));
+  const bare = await fetch(`${BASE}/appsprivacy`, { redirect: 'follow' });
+  check('/appsprivacy (no slash) opens the app privacy page', bare.status === 200 && new URL(bare.url).pathname === '/appsprivacy/' && (await bare.text()).includes('Privasi Aplikasi'), `${bare.status} ${bare.url}`);
+  for (const short of ['contact', 'contact/']) {
+    const r = await fetch(`${BASE}/${short}`, { redirect: 'manual' });
+    check(`/${short} sends people to Hubungi Kami`, r.status === 301 && new URL(r.headers.get('location'), BASE).pathname === '/hubungi-kami/', `${r.status} ${r.headers.get('location')}`);
+  }
+}
 
 console.log('What the owner has decided is written in');
 const read = async (path) => { await page.goto(`${BASE}/${path}`, { waitUntil: 'networkidle0' }); return page.evaluate(() => ({ text: document.querySelector('main').textContent.replace(/\s+/g, ' '), blanks: [...document.querySelectorAll('.legal__fill')].map((n) => n.textContent.trim()) })); };
