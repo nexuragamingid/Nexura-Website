@@ -43,6 +43,12 @@ ${production ? '' : '  X-Robots-Tag: noindex, nofollow\n'}
   Cache-Control: no-store
 `);
 
+/* Short addresses for the app store listings: nexuragear.com/contact is the support address
+   given to Apple and Google, and it opens Hubungi Kami. */
+writeFileSync(here('../site/_redirects'), `/contact /hubungi-kami/ 301
+/contact/ /hubungi-kami/ 301
+`);
+
 const schema = readFileSync(here('../schema.sql'), 'utf8')
   .split('\n').map((line) => line.replace(/--.*$/, '')).join('\n')
   .split(';').map((q) => q.replace(/\s+/g, ' ').trim())
