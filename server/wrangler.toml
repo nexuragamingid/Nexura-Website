@@ -73,7 +73,8 @@ DUITKU_ENV = "production"   # the live gateway. No DEMO_PAYMENTS here: nothing i
 SITE_URL = "https://nexuragear.com"
 # Who gets the "new paid order" email: plain addresses, comma-separated, typed here in this
 # file (empty: nobody), e.g. ORDER_ALERT_TO = "gudang@gmail.com, owner@gmail.com"
-ORDER_ALERT_TO = ""
+# Owner's choice on 18 Dec 2026: the Nexura inbox for now.
+ORDER_ALERT_TO = "nexuragamingid@gmail.com"
 
 [[env.production.d1_databases]]
 binding = "DB"
