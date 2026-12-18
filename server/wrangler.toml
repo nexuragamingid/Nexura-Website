@@ -71,8 +71,11 @@ DUITKU_ENV = "production"   # the live gateway. No DEMO_PAYMENTS here: nothing i
 # Secrets to set on this Worker in the Cloudflare dashboard before it takes an order:
 # DUITKU_MERCHANT_CODE and DUITKU_API_KEY of the LIVE Duitku project (not the sandbox one).
 # Until both are set the shop refuses to create orders.
-# Jubelio: the same four settings as described above (JUBELIO_LOCATION = "Pusat"; optional
-# JUBELIO_STOCK_BUFFER, default 2), set on THIS Worker in the dashboard.
+# Jubelio: the three secrets described above (JUBELIO_EMAIL, JUBELIO_PASSWORD,
+# JUBELIO_WEBHOOK_SECRET), set on THIS Worker in the dashboard. The location is typed here, because
+# a deploy replaces plain variables typed in the dashboard. Optional JUBELIO_STOCK_BUFFER
+# (default 2): add it here too if the owner wants another number.
+JUBELIO_LOCATION = "Pusat"   # owner's choice, 18 Dec 2026: one stock with the marketplaces
 # Links in emails point here (the scheduled job has no request to take the address from).
 SITE_URL = "https://nexuragear.com"
 # Who gets the "new paid order" email: plain addresses, comma-separated, typed here in this
