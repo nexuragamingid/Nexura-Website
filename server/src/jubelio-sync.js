@@ -2,7 +2,7 @@
  * The shop's side of the Jubelio connection: what is done with the client in jubelio.js.
  *
  *   syncStock        Jubelio -> site: the stock of mapped items follows Jubelio's "available"
- *                    at the website location
+ *                    at the configured location ("Pusat", shared with the marketplaces)
  *   deliverOrders    site -> Jubelio: a paid order becomes a paid sales order there
  *   applySalesOrder  Jubelio -> site: shipped with a tracking number, or cancelled
  *   checkShipments   the same, asked for by the scheduled job in case a webhook was missed
@@ -11,8 +11,13 @@
  * Every function here is called only when jubelio.configured(env) is true.
  *
  * STOCK ARITHMETIC. For each SKU, in one statement:
- *     site stock = max(0, Jubelio's available at the website location) - units the site is
- *                  holding that Jubelio does not know about, never below 0
+ *     site stock = max(0, Jubelio's available at the location - the stock buffer)
+ *                  - units the site is holding that Jubelio does not know about, never below 0
+ * The stock buffer (JUBELIO_STOCK_BUFFER, default 2; see jubelio.stockBuffer) is left to the
+ * marketplaces, which sell from the same "Pusat" stock at the same moment.
+ * BUNDLES: every SKU in the map is ONE Jubelio item, a bundle included (SJP-BUNDLE): Jubelio
+ * works out the bundle's own "available" from its parts, and the buffer is taken off that
+ * figure, as for any item. The site never adds up parts itself, so there is no per-part step.
  * The held units are those of this SKU in
  *     - orders waiting for payment (status 'pending': they took their units when placed and
  *       give them back themselves when they run out), and
@@ -127,11 +132,13 @@ export async function syncStock(c, { only = null, force = false } = {}) {
       const location = await jubelio.locationId(c);
       const readFrom = Date.now() - STOCK_SETTLE_MS;
       const available = await jubelio.availableAt(c, items.map((r) => r.item_id), location);
+      const buffer = jubelio.stockBuffer(c.env);
       const now = Date.now();
       const statements = [];
       for (const item of items) {
         if (!available.has(item.item_id)) continue; // Jubelio said nothing about it: left as it is
-        const sellable = Math.max(0, available.get(item.item_id)); // below zero (oversold there) counts as none
+        // Less the buffer left to the marketplaces; below zero (oversold there) counts as none.
+        const sellable = jubelio.siteStock(available.get(item.item_id), buffer);
         const rows = pools.get(item.sku);
         const held = heldQuery(rows);
         const mine = rows.map(() => '(product_id = ? AND variant_id = ?)').join(' OR ');
@@ -389,6 +396,7 @@ export async function status(env) {
   return {
     on: true,
     location: String(env.JUBELIO_LOCATION),
+    buffer: jubelio.stockBuffer(env),
     sync: st.sync ? { at: st.sync.at || null, ok: st.sync.ok === true, ...(st.sync.ok ? {} : { failedAt: st.sync.failedAt || null, error: st.sync.error || { code: 'internal' } }) } : null,
     webhook: { last: st.webhook_ok?.at || null, refused: st.webhook_refused || null },
     unmapped,

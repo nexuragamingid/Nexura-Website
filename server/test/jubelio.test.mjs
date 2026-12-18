@@ -6,6 +6,9 @@
 //       vortex merah/biru/ungu -> three items of one group; hydrogel-matte fullscreen AND
 //       case-friendly -> the one SKU T-SHARED; iceglow hitam -> an item; iceglow pink -> a SKU
 //       Jubelio does not have; everything else unmapped.
+//       (run with JUBELIO_STOCK_BUFFER="0", so the numbers below are Jubelio's own)
+//   node test/jubelio.test.mjs buffer <worker base> <mock base> <webhook key>
+//       after "on", the same settings but JUBELIO_STOCK_BUFFER unset: the default buffer of 2
 import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -83,7 +86,7 @@ if (PHASE === 'off') {
   writeFileSync(OFF_FILE, o.id);
 
   console.log('The pieces on their own');
-  const { verifyWebhook, SIGNATURE_HEADERS, configured, skuOf, stockRows } = await import('../src/jubelio.js');
+  const { verifyWebhook, SIGNATURE_HEADERS, configured, skuOf, stockRows, stockBuffer, siteStock } = await import('../src/jubelio.js');
   const env = { JUBELIO_WEBHOOK_SECRET: 'kunci-uji' };
   const H = (h) => new Headers(h);
   const text = '{"action":"update-qty","item_ids":[1]}';
@@ -119,6 +122,45 @@ if (PHASE === 'off') {
 check('...none of them the test item or an alternative listing, and every row the site sells is mapped once', !Object.values(SKU_MAP).some((x) => never.includes(x)) && Object.keys(SKU_MAP).length === known.size && new Set(Object.values(SKU_MAP)).size === known.size, `${Object.keys(SKU_MAP).length} of ${known.size}`);
 check('...and every SKU in it is a plain item code', Object.values(SKU_MAP).every((s) => typeof s === 'string' && /^[A-Z0-9][A-Z0-9-]{2,30}$/.test(s)));
 
+  // The buffer left to the marketplaces, which sell from the same Jubelio stock ("Pusat").
+  check('buffer: available 10, buffer 2 -> the site sells 8', siteStock(10, 2) === 8 && siteStock(10, stockBuffer({ JUBELIO_STOCK_BUFFER: '2' })) === 8);
+  check('buffer: available 2, buffer 2 -> 0', siteStock(2, 2) === 0);
+  check('buffer: available 1 (or oversold, -1), buffer 2 -> 0, never below', siteStock(1, 2) === 0 && siteStock(-1, 2) === 0 && Object.is(siteStock(1, 2), 0));
+  const bufferOf = (v) => stockBuffer(v === undefined ? {} : { JUBELIO_STOCK_BUFFER: v });
+  const odd = [undefined, '', '  ', 'dua', '-1', '-5', '1.5', 'NaN', 'Infinity', '2e3', null];
+  check('buffer: unset, empty, negative, fractional or not a number -> 2', odd.every((v) => bufferOf(v) === 2), JSON.stringify(odd.map(bufferOf)));
+  check('buffer: a valid whole number is used as set, 0 included', bufferOf('0') === 0 && bufferOf(' 5 ') === 5 && bufferOf(3) === 3 && siteStock(10, bufferOf('0')) === 10);
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+/* ====================================================================================== */
+// Run after "on", on a server restarted WITHOUT JUBELIO_STOCK_BUFFER: the default buffer of 2.
+if (PHASE === 'buffer') {
+  console.log('The stock buffer left to the marketplaces (default 2)');
+  sql("UPDATE orders SET status = 'expired' WHERE status = 'pending'");
+  const setStock = (sku, available) => mock('/__stock', { sku, available });
+  const hook = (body) => mock('/__webhook', body);
+  // SKUs with no paid order still waiting for Jubelio, so nothing else is held on them.
+  for (const [sku, n] of [['FCI-HITAM', 10], ['SJP-BLUE-02', 2], ['SJP-PURPLE-03', 1], ['T-SHARED', 3]]) await setStock(sku, n);
+  check('the scheduled job runs', await tick() === 200);
+  check('full sync: Jubelio 10 available, buffer 2 -> the site shows 8', await qty('iceglow', 'hitam') === 8, String(await qty('iceglow', 'hitam')));
+  check('full sync: Jubelio 2 -> 0', await qty('vortex', 'biru') === 0, String(await qty('vortex', 'biru')));
+  check('full sync: Jubelio 1 -> 0, never below', await qty('vortex', 'ungu') === 0, String(await qty('vortex', 'ungu')));
+  check('full sync: two rows sharing a SKU both get Jubelio 3 - 2 = 1', await qty('hydrogel-matte', 'fullscreen') === 1 && await qty('hydrogel-matte', 'case-friendly') === 1);
+  await setStock('FCI-HITAM', 7);
+  let r = await hook({ action: 'update-qty', sku: 'FCI-HITAM' });
+  check('webhook: Jubelio now 7 -> the site shows 5', r.status === 200 && await until(async () => await qty('iceglow', 'hitam') === 5) === true, String(await qty('iceglow', 'hitam')));
+  await setStock('SJP-BLUE-02', 9);
+  await hook({ action: 'update-qty', sku: 'SJP-BLUE-02' });
+  check('webhook: Jubelio 9 -> 7', await until(async () => await qty('vortex', 'biru') === 7) === true, String(await qty('vortex', 'biru')));
+  await setStock('SJP-BLUE-02', 1);
+  await hook({ action: 'update-qty', sku: 'SJP-BLUE-02' });
+  check('webhook: Jubelio 1 -> 0, never below', await until(async () => await qty('vortex', 'biru') === 0) === true, String(await qty('vortex', 'biru')));
+  check('Jubelio\'s own figure is kept as read (the buffer is the site\'s only)', (await state()).items.find((i) => i.sku === 'FCI-HITAM').available === 7);
+  r = await admin('GET', '/api/admin/jubelio');
+  check('the admin status carries the buffer in force', r.status === 200 && r.data.buffer === 2, JSON.stringify(r.data.buffer));
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

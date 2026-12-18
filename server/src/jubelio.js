@@ -5,9 +5,12 @@
  * Settings (Cloudflare dashboard; nothing here is in the repository, logged, or sent to a browser):
  *   JUBELIO_EMAIL, JUBELIO_PASSWORD   secrets: the Jubelio user the website logs in as
  *   JUBELIO_WEBHOOK_SECRET            secret: the "Webhook Secret Key" typed into Jubelio
- *   JUBELIO_LOCATION                  plain: the website's Jubelio location, by name ("Website") or id
+ *   JUBELIO_LOCATION                  plain: the Jubelio location the website sells from, by name or id.
+ *                                     In production "Pusat": the same stock the marketplaces sell
+ *                                     (Shopee, Tokopedia, TikTok Shop); there is no web-only warehouse.
  * Without all four, `configured` is false and nothing in the shop touches Jubelio.
- * Optional plain settings: JUBELIO_SIGNATURE_HEADER (see verifyWebhook), JUBELIO_TIMEOUT_MS.
+ * Optional plain settings: JUBELIO_STOCK_BUFFER (see stockBuffer), JUBELIO_SIGNATURE_HEADER
+ * (see verifyWebhook), JUBELIO_TIMEOUT_MS.
  * JUBELIO_BASE_URL is for the test suite's stand-in server and is honoured for localhost alone.
  *
  * Logging in gives a token valid 12 hours. It is kept in the database (table jubelio_state)
@@ -42,6 +45,25 @@ function timeoutMs(env) {
   const n = Number(env.JUBELIO_TIMEOUT_MS);
   return Number.isFinite(n) && n >= 500 && n <= 30000 ? n : DEFAULT_TIMEOUT;
 }
+
+/* ------------------------------ the stock buffer ------------------------------ */
+
+/* The website shares Jubelio's "Pusat" stock with the marketplaces, which sell from it at the
+   same moment. So the website leaves the last units of every item to them: it shows and sells
+       max(0, Jubelio's available - JUBELIO_STOCK_BUFFER)
+   JUBELIO_STOCK_BUFFER is a whole number of units, 0 or more. Unset, empty, negative, a
+   fraction or not a number: DEFAULT_STOCK_BUFFER. */
+export const DEFAULT_STOCK_BUFFER = 2;
+export function stockBuffer(env) {
+  const raw = env && env.JUBELIO_STOCK_BUFFER != null ? String(env.JUBELIO_STOCK_BUFFER).trim() : '';
+  if (!/^\d{1,6}$/.test(raw)) return DEFAULT_STOCK_BUFFER;
+  return Number(raw);
+}
+// What the website may sell of one Jubelio item, given its "available" at the location.
+export const siteStock = (available, buffer) => {
+  const n = Number(available);
+  return Math.max(0, (Number.isFinite(n) ? Math.floor(n) : 0) - buffer);
+};
 
 /* ------------------------------ the SKU map ------------------------------ */
 
@@ -240,7 +262,7 @@ const query = (params) => new URLSearchParams(Object.entries(params).map(([k, v]
 
 /* ------------------------------ the calls the shop uses ------------------------------ */
 
-/* The id of the website's location. JUBELIO_LOCATION is its id, or its name as shown in
+/* The id of the location the website sells from ("Pusat" in production). JUBELIO_LOCATION is its id, or its name as shown in
    Jubelio (GET /locations/, matched exactly, capitals aside); the answer is remembered. */
 export async function locationId(c) {
   const wanted = String(c.env.JUBELIO_LOCATION).trim();

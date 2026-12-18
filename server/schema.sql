@@ -195,7 +195,7 @@ CREATE INDEX IF NOT EXISTS rate_bucket ON rate_events(bucket, at);
 
 -- Jubelio. The item behind each SKU of src/jubelio-skus.js, asked from Jubelio and remembered
 -- (item_id NULL: Jubelio does not know the SKU), with the last "available" figure read at the
--- website location.
+-- configured location (JUBELIO_LOCATION, "Pusat"), before the stock buffer is taken off.
 CREATE TABLE IF NOT EXISTS jubelio_items (
   sku            TEXT PRIMARY KEY,
   item_id        INTEGER,

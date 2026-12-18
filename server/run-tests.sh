@@ -83,7 +83,9 @@ jubelio_checks() { # $1: the screenshot folder, when the pages are checked too
   node --no-warnings test/jubelio.test.mjs off "$BASE" "$MOCK" "$JKEY"
   if [ -n "${1:-}" ]; then node test/jubelio-pages.mjs off "$BASE" "$MOCK" "$1"; fi
   # The test map: three mapped rows, two rows sharing one SKU, one SKU Jubelio does not have.
-  start_server "DEMO_PAYMENTS=\"yes\"
+  # The stand-in's location is called "Website" (with a "Website Lama" beside it, to catch a
+  # loose name match); on the live shop JUBELIO_LOCATION is "Pusat", the marketplaces' stock.
+  local JVARS="DEMO_PAYMENTS=\"yes\"
 JUBELIO_EMAIL=\"$JEMAIL\"
 JUBELIO_PASSWORD=\"$JPASS\"
 JUBELIO_WEBHOOK_SECRET=\"$JKEY\"
@@ -92,12 +94,20 @@ JUBELIO_BASE_URL=\"$MOCK\"
 JUBELIO_TIMEOUT_MS=\"3000\"
 MAIL_OUTBOX=\"yes\"
 JUBELIO_SKU_MAP_TEST='{\"vortex/merah\":\"SJP-RED-01\",\"vortex/biru\":\"SJP-BLUE-02\",\"vortex/ungu\":\"SJP-PURPLE-03\",\"hydrogel-matte/fullscreen\":\"T-SHARED\",\"hydrogel-matte/case-friendly\":\"T-SHARED\",\"iceglow/hitam\":\"FCI-HITAM\",\"iceglow/pink\":\"T-NOT-IN-JUBELIO\"}'"
+  # First with no stock buffer, so the stock arithmetic is checked on Jubelio's own numbers.
+  start_server "$JVARS
+JUBELIO_STOCK_BUFFER=\"0\""
   npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
   node --no-warnings test/jubelio.test.mjs on "$BASE" "$MOCK" "$JKEY" "$JEMAIL" "$JPASS"
   if [ -n "${1:-}" ]; then
     npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
     node test/jubelio-pages.mjs on "$BASE" "$MOCK" "$1"
   fi
+  # Then with JUBELIO_STOCK_BUFFER unset: the default buffer of 2 left to the marketplaces.
+  start_server "$JVARS"
+  npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
+  node --no-warnings test/jubelio.test.mjs buffer "$BASE" "$MOCK" "$JKEY"
+  if [ -n "${1:-}" ]; then node test/jubelio-pages.mjs buffer "$BASE" "$MOCK" "$1"; fi
   kill $MOCK_PID 2>/dev/null || true; sleep 1
   start_mock_duitku
 }

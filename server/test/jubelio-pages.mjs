@@ -1,6 +1,7 @@
 // The admin page with Jubelio, in Chrome.
 //   node test/jubelio-pages.mjs off <base url> <mock base> <screenshot folder>   no Jubelio settings
 //   node test/jubelio-pages.mjs on  <base url> <mock base> <screenshot folder>   after test/jubelio.test.mjs on (same server, same stand-in)
+//   node test/jubelio-pages.mjs buffer <base url> <mock base> <screenshot folder>   JUBELIO_STOCK_BUFFER unset: the default 2
 import puppeteer from 'puppeteer-core';
 import { execSync } from 'node:child_process';
 const [PHASE, BASE, MOCK, OUT] = process.argv.slice(2);
@@ -31,7 +32,12 @@ const open = async (tab) => { await page.$eval(`#tab-${tab}`, (b) => b.click());
 const text = (sel) => page.$eval(sel, (n) => n.innerText);
 const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
-if (PHASE === 'off') {
+if (PHASE === 'buffer') {
+  console.log('The Jubelio tab with the default stock buffer');
+  await open('jubelio');
+  check('the tab shows the buffer: 2 units per product', /^Stok cadangan untuk marketplace: 2 unit per produk/.test(await text('#jb-buffer')), await text('#jb-buffer'));
+  await page.screenshot({ path: `${OUT}/jubelio-5-cadangan.png` });
+} else if (PHASE === 'off') {
   console.log('The admin page without Jubelio');
   await open('jubelio');
   check('the Jubelio tab says it is not active, in plain words', /Jubelio belum aktif/.test(await text('#jb-state')) && /manual/.test(await text('#jb-state')), await text('#jb-state'));
@@ -68,6 +74,7 @@ if (PHASE === 'off') {
   await open('jubelio');
   let state = await text('#jb-state');
   check('on, the location, and when stock was last synced', /Jubelio aktif/.test(state) && /lokasi stok: Website/.test(state) && /Stok terakhir disamakan dengan Jubelio: \d/.test(state), state);
+  check('the buffer left to the marketplaces is shown, as set (0 in this run)', /Stok cadangan untuk marketplace: 0 unit per produk/.test(await text('#jb-buffer')), await text('#jb-buffer'));
   check('a failed sync is said in plain Indonesian', /gagal/.test(await text('#jb-sync-error')) && /Jubelio lagi bermasalah/.test(await text('#jb-sync-error')), await text('#jb-sync-error'));
   const waiting = await text('#jb-waiting');
   check('orders not yet in Jubelio are listed with the reason and the number of tries', /NXR-\d{6}-[0-9A-Z]{6}/.test(waiting) && /belum punya SKU Jubelio: .*Reflex/i.test(waiting) && /Sudah dicoba \d+×/.test(waiting), waiting);

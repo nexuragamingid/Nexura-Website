@@ -14,7 +14,7 @@
   const when = (ms) => new Date(ms).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const STATUS = { pending: 'Menunggu bayar', paid: 'Perlu dikirim', shipped: 'Dikirim', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' };
   const EMPTY = { paid: 'Nggak ada pesanan yang nunggu dikirim.', pending: 'Nggak ada pesanan yang lagi nunggu dibayar.', shipped: 'Belum ada pesanan yang dikirim.', expired: 'Nggak ada pesanan kedaluwarsa.', '': 'Belum ada pesanan.' };
-  const ERRORS = { wrong_email_or_password: 'Email atau password salah.', too_many_attempts: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.', not_paid: 'Pesanan ini belum dibayar.', invalid_field: 'Ada isian yang belum benar.', wrong_password: 'Password kamu salah.', no_such_account: 'Belum ada akun dengan email itu. Minta orangnya daftar di toko dulu, lalu coba lagi.', not_yourself: 'Kamu nggak bisa mencabut akses admin kamu sendiri.', stock_from_jubelio: 'Stok produk ini ikut Jubelio, jadi nggak bisa diubah di sini. Ubah stoknya di Jubelio (lokasi Website). Belum ada yang disimpan.', jubelio_off: 'Jubelio belum aktif.', stock_changed: 'Stok berubah sejak tabel ini dibuka (ada pesanan masuk), jadi belum ada yang disimpan. Tabel sudah dimuat ulang: cek angkanya, lalu isi dan simpan lagi.' };
+  const ERRORS = { wrong_email_or_password: 'Email atau password salah.', too_many_attempts: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.', not_paid: 'Pesanan ini belum dibayar.', invalid_field: 'Ada isian yang belum benar.', wrong_password: 'Password kamu salah.', no_such_account: 'Belum ada akun dengan email itu. Minta orangnya daftar di toko dulu, lalu coba lagi.', not_yourself: 'Kamu nggak bisa mencabut akses admin kamu sendiri.', stock_from_jubelio: 'Stok produk ini ikut Jubelio, jadi nggak bisa diubah di sini. Ubah stoknya di Jubelio (lokasi Pusat, stok yang sama dengan marketplace). Belum ada yang disimpan.', jubelio_off: 'Jubelio belum aktif.', stock_changed: 'Stok berubah sejak tabel ini dibuka (ada pesanan masuk), jadi belum ada yang disimpan. Tabel sudah dimuat ulang: cek angkanya, lalu isi dan simpan lagi.' };
   const title = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
 
   async function api(method, path, body) {
@@ -209,7 +209,7 @@
   }
   const STOCK_NOTE = $('stock-note').textContent;
   function renderStock(stock) {
-    $('stock-note').textContent = STOCK_NOTE + (stock.some((s) => s.jubelio) ? ' Yang bertanda "Dari Jubelio" mengikuti stok lokasi Website di Jubelio dan nggak bisa diubah di sini.' : '');
+    $('stock-note').textContent = STOCK_NOTE + (stock.some((s) => s.jubelio) ? ' Yang bertanda "Dari Jubelio" mengikuti stok lokasi Pusat di Jubelio (dikurangi stok cadangan untuk marketplace) dan nggak bisa diubah di sini.' : '');
     $('stock-rows').replaceChildren(...stock.map(stockRow));
     filterStock();
     stockChanged();
@@ -317,6 +317,7 @@
     if (!j.on) { $('jb-state').textContent = 'Jubelio belum aktif. Stok diisi manual di tab Stok, dan pesanan diproses manual seperti biasa.'; return; }
     const synced = j.sync && j.sync.at ? 'Stok terakhir disamakan dengan Jubelio: ' + when(j.sync.at) + '.' : 'Stok belum pernah disamakan dengan Jubelio.';
     $('jb-state').textContent = 'Jubelio aktif · lokasi stok: ' + j.location + '. ' + synced;
+    $('jb-buffer').textContent = 'Stok cadangan untuk marketplace: ' + j.buffer + ' unit per produk (website menjual stok Jubelio dikurangi angka ini).';
     if (j.sync && !j.sync.ok) $('jb-sync-error').textContent = 'Percobaan terakhir menyamakan stok gagal' + (j.sync.failedAt ? ' (' + when(j.sync.failedAt) + ')' : '') + ': ' + jbError(j.sync.error);
     jbList('jb-waiting', j.waiting.map((o) => jbRow(o.id + ' · lunas ' + when(o.paid), (o.error ? jbError(o.error) : 'Lagi antre dikirim.') + ' Sudah dicoba ' + o.tries + '×.')), 'Semua pesanan lunas sudah masuk Jubelio.');
     jbList('jb-flagged', j.flagged.map((o) => jbRow(o.id, JB_FLAG[o.flag] || o.flag)), 'Nggak ada pesanan yang dibatalkan atau hilang di Jubelio.');

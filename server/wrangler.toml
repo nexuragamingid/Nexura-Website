@@ -33,8 +33,11 @@ DUITKU_ENV = "sandbox"  # staging pays through Duitku's sandbox, never the live 
 
 # Jubelio (stock, sales orders, shipping status) is OFF here and stays off until its four
 # settings are added in the Cloudflare dashboard: secrets JUBELIO_EMAIL, JUBELIO_PASSWORD and
-# JUBELIO_WEBHOOK_SECRET, and the plain variable JUBELIO_LOCATION (the website location's name
-# in Jubelio). Nothing in this file switches it on. See docs/jubelio-notes.md.
+# JUBELIO_WEBHOOK_SECRET, and the plain variable JUBELIO_LOCATION = "Pusat" (Jubelio's main
+# location: the website sells the same stock as Shopee, Tokopedia and TikTok Shop; there is no
+# separate web warehouse and no stock is moved). Optional: JUBELIO_STOCK_BUFFER, the units of
+# each item left to the marketplaces (default 2 when unset). Nothing in this file switches it
+# on. See docs/jubelio-notes.md.
 # Careful on staging: with them set, practice orders paid here become real Jubelio sales orders.
 
 # Email: staging never sends real mail. With MAIL_OUTBOX = "yes" every email the shop would send
@@ -68,7 +71,8 @@ DUITKU_ENV = "production"   # the live gateway. No DEMO_PAYMENTS here: nothing i
 # Secrets to set on this Worker in the Cloudflare dashboard before it takes an order:
 # DUITKU_MERCHANT_CODE and DUITKU_API_KEY of the LIVE Duitku project (not the sandbox one).
 # Until both are set the shop refuses to create orders.
-# Jubelio: the same four settings as described above, set on THIS Worker in the dashboard.
+# Jubelio: the same four settings as described above (JUBELIO_LOCATION = "Pusat"; optional
+# JUBELIO_STOCK_BUFFER, default 2), set on THIS Worker in the dashboard.
 # Links in emails point here (the scheduled job has no request to take the address from).
 SITE_URL = "https://nexuragear.com"
 # Who gets the "new paid order" email: plain addresses, comma-separated, typed here in this

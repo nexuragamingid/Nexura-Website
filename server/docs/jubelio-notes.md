@@ -14,12 +14,23 @@ news), `server/src/jubelio-skus.js` (which Jubelio item each website product is)
 |---|---|---|
 | `JUBELIO_EMAIL`, `JUBELIO_PASSWORD` | secret | the Jubelio user made for the website |
 | `JUBELIO_WEBHOOK_SECRET` | secret | the "Webhook Secret Key" typed into Jubelio (Pengaturan -> Developer -> Webhook) |
-| `JUBELIO_LOCATION` | plain | the website's location, by name exactly as Jubelio shows it (`GUDANG WEBSITE`) or by its id |
+| `JUBELIO_LOCATION` | plain | the location the website sells from, by name exactly as Jubelio shows it or by its id. Production: **`Pusat`** |
+| `JUBELIO_STOCK_BUFFER` | plain, optional | units of each item left to the marketplaces, a whole number 0 or more; default **2** (also when empty or not a valid number) |
 | `JUBELIO_SIGNATURE_HEADER` | plain, optional | the webhook signature header's name, once confirmed |
 | `JUBELIO_TIMEOUT_MS` | plain, optional | per-call timeout, default 10000 |
 
 All four of the first rows must be set, or the connection is off and the shop behaves exactly
-as without it. `JUBELIO_BASE_URL` and `JUBELIO_SKU_MAP_TEST` exist for the tests and are
+as without it.
+
+**One stock for every channel (decided 17 Dec 2026).** The website sells from "Pusat", the same
+location Shopee, Tokopedia and TikTok Shop sell from. There is no separate web warehouse and
+no stock is moved between locations. Because the marketplaces can sell the last units at the
+same moment as the website, the website leaves a buffer to them: for each mapped item it shows
+and sells `max(0, available at Pusat - JUBELIO_STOCK_BUFFER)` (less its own unpaid / not yet
+delivered orders, see jubelio-sync.js). With the default 2: available 10 -> 8 on the site,
+available 2 or 1 -> 0. A bundle (SJP-BUNDLE) is one Jubelio item whose `available` Jubelio
+works out itself; the buffer is taken off that figure like any other item. The admin page's
+Jubelio tab shows the buffer in force. `JUBELIO_BASE_URL` and `JUBELIO_SKU_MAP_TEST` exist for the tests and are
 ignored unless the base URL is `http://localhost:<port>`.
 
 ## What the specification says, and the fields used
@@ -33,8 +44,9 @@ General limit 600 requests/minute per company (429).
 
 **Locations.** `GET /locations/?page=&pageSize=&q=` (`pageSize` is required on list endpoints,
 200 at most; `q` filters by name) -> `getLocationsResponse` {`data`: [{`location_id`,
-`location_name`, ...}], `totalCount`}. The account has "GUDANG WEBSITE" (new, empty), "Pusat"
-(all real stock) and "Transit".
+`location_name`, ...}], `totalCount`}. The account has "Pusat" (all real stock, the one the
+marketplaces and the website sell from), "Transit", and "GUDANG WEBSITE" (made for a web-only
+stock that is no longer planned: unused, it can be left empty or removed).
 
 **Item by SKU.** `GET /inventory/items/by-sku/{sku}` -> `getProductResponse`: the item's whole
 group, {`item_group_id`, `sell_unit`, `product_skus`: [{`item_id`, `item_code`, ...}], ...}. The
@@ -54,7 +66,7 @@ text. These are the four figures of Jubelio's Posisi Stok screen:
 | On Reserve | `reserved` |
 | On Available | `available` |
 
-The site uses `available` at the website location only. It can be negative (HDL-CLR-02 shows
+The site uses `available` at the configured location (Pusat) only, less the stock buffer. It can be negative (HDL-CLR-02 shows
 -1): below zero counts as zero. An item with no row for the location has none there.
 (`GET /inventory/qty-by-location/` gives per-bin rows and is not used.)
 
