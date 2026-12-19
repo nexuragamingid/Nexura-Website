@@ -2388,6 +2388,7 @@ body.is-overlay-open .rail-dots button[aria-current="true"]::after { animation-p
    Without the script (.is-flow missing) the cards stack down the page. The copy sits on the
    art, as it does from 600 up. */
 @media (max-width: 599px) {
+  .tech-card { min-height: 340px; justify-content: flex-end; }
   /* pan-y: a sideways swipe is the coverflow's, an up-and-down one still scrolls the page */
   .tech-grid.is-flow { grid-template: auto / 1fr; justify-items: center; padding-block: var(--s-2); touch-action: pan-y; }
   /* the parked cards sit past the screen edge; the section clips them, as well as the body */
@@ -2411,9 +2412,11 @@ body.is-overlay-open .rail-dots button[aria-current="true"]::after { animation-p
   @media (prefers-reduced-motion: reduce) {
     .tech-grid.is-flow .tech-card { transition: none; }
   }
-  /* the poster whole and square, its own headline unhidden; the title goes under it */
-  .tech-card__media { aspect-ratio: 1 / 1; border-bottom: 1px solid var(--line); }
-  .tech-card__media img { object-position: 50% 50%; transform: none; }
+  .tech-card__media { position: absolute; inset: 0; aspect-ratio: auto; z-index: -1; }
+  .tech-card__media::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(to top, rgba(12, 3, 16, .95) 0%, rgba(12, 3, 16, .72) 30%, rgba(12, 3, 16, 0) 62%);
+  }
   .tech-card__text { color: var(--text-soft); }
 
   /* Phones show the headline alone. A tap on the card (main.js) opens the copy as a bubble
@@ -2446,32 +2449,46 @@ body.is-overlay-open .rail-dots button[aria-current="true"]::after { animation-p
 /* the stack's dots and arrows: phones only */
 @media (min-width: 600px) { .tech-ctrl { display: none; } }
 
-/* From 600 up: four equal cards, each the feature poster whole and square (its own headline
-   and logo are drawn into the art, so it is never cropped or zoomed), with the title and copy
-   always shown under it rather than laid over the picture or held back for a hover. Two to a
-   row on tablets, four on desktops. The --pos/--zoom framing on each card is for the phone
-   coverflow only. */
 @media (min-width: 600px) {
   .tech-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
-  .tech-card, .tech-card--wide { grid-column: auto; aspect-ratio: auto; }
-  .tech-card__media { aspect-ratio: 1 / 1; border-bottom: 1px solid var(--line); }
-  .tech-card__media img { object-position: 50% 50%; transform: none; }
-  .tech-card__body { padding: var(--s-4) var(--s-5) var(--s-5); align-content: start; }
+  /* Card shapes after gamesir.com's feature grid: the small cards near square (584 × 556), the
+     wide ones the same height over the full row. */
+  .tech-card { aspect-ratio: 584 / 556; justify-content: flex-end; }
+  .tech-card--wide { grid-column: span 2; aspect-ratio: 1200 / 556; }
+  .tech-card__media { position: absolute; inset: 0; aspect-ratio: auto; z-index: -1; }
+  .tech-card__media::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(to top, rgba(12, 3, 16, .95) 0%, rgba(12, 3, 16, .72) 30%, rgba(12, 3, 16, 0) 62%);
+  }
+  .tech-card__body { padding: var(--s-5); }
   .tech-card__text { color: var(--text-soft); }
 }
 
 @media (min-width: 1024px) {
-  .tech-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-5); }
-  .tech-card__title { font-size: 1.25rem; }
+  .tech-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--s-5); }
+  /* A wide card shares its row with a small one, so it takes the small card's height. */
+  .tech-card { grid-column: span 4; }
+  .tech-card--wide { grid-column: span 8; aspect-ratio: auto; }
+  .tech-card__body { padding: var(--s-6); }
 }
 
-/* With a mouse: the card lifts a little and the poster eases in, the copy stays put. */
+/* With a mouse, the photograph carries the card on its own and the copy stays out of the way
+   until you point at it. Touch devices get no hover, so there the copy is simply always there. */
 @media (min-width: 600px) and (hover: hover) and (pointer: fine) {
-  .tech-card { transition: translate 400ms var(--ease-out), border-color 400ms var(--ease-out); }
+  .tech-card__body {
+    opacity: 0; translate: 0 16px;
+    transition: opacity 500ms var(--ease-out), translate 500ms var(--ease-out);
+  }
+  .tech-card__media::after { opacity: 0; transition: opacity 500ms var(--ease-out); }
   .tech-card__media img { transition: transform 700ms var(--ease-out); }
-  .tech-card:hover, .tech-card:focus-visible { translate: 0 -4px; border-color: var(--line-strong); }
+
+  .tech-card:hover .tech-card__body,
+  .tech-card:focus-visible .tech-card__body { opacity: 1; translate: 0 0; }
+  .tech-card:hover .tech-card__media::after,
+  .tech-card:focus-visible .tech-card__media::after { opacity: 1; }
+  /* multiplied, because each card already carries its own framing zoom */
   .tech-card:hover .tech-card__media img,
-  .tech-card:focus-visible .tech-card__media img { transform: scale(1.04); }
+  .tech-card:focus-visible .tech-card__media img { transform: scale(calc(var(--zoom, 1) * 1.06)); }
 }
 
 /* ---------- Ulasan pembeli ---------- */
