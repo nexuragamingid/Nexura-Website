@@ -12,6 +12,16 @@
 //   POST /__mode     {down?, dropAfterCreate?, expireTokens?, wrongPassword?}   down: every API call answers 503;
 //                    dropAfterCreate: the next sales order IS created but its answer never arrives;
 //                    expireTokens: every token issued so far stops working (once)
+//                    loginError: {status, message?, code?}: /login answers that status with
+//                    {statusCode, error, message, code} (the real staging answer was 500 with
+//                    message "An internal server error occurred" and code "Email not confirmed")
+//   POST /__skufail  {sku, status?, message?}        GET /inventory/items/by-sku/<sku> answers that status
+//                                                    (no status: answers normally again)
+//   POST /__shape    {bySku?, allStocks?, locations?}  how some answers are shaped (kept until changed):
+//                    bySku: 'real' (default: the group as the real account answers it, with NO variant
+//                    list, `variations` = labels only) | 'product_skus' (the documented shape);
+//                    allStocks: 'ok' (default) | 'odd' (entries without location_stocks) | 'error' (500);
+//                    locations: 'ok' (default) | 'error' (GET /locations/ answers 404)
 //   POST /__stock    {sku, available, location?}     set what is available at a location (default: Website); null: no row there at all
 //   POST /__item     {sku, group?}                   add an item Jubelio did not have
 //   POST /__ship     {id, tracking_no?, shipper?}    the order is handed to a courier
@@ -27,7 +37,9 @@ import { createHash } from 'node:crypto';
 const [port, EMAIL, PASSWORD, SECRET, WORKER] = process.argv.slice(2);
 const SIGNATURE_HEADER = 'webhook-signature'; // ASSUMED
 const WEBSITE = 7;
-const locations = [{ location_id: 1, location_name: 'Gudang Utama' }, { location_id: WEBSITE, location_name: 'Website' }, { location_id: 9, location_name: 'Website Lama' }];
+const PUSAT = -1; // as on the real account: "Pusat" has the id -1 (and "Transit" 0)
+const locations = [{ location_id: PUSAT, location_name: 'Pusat' }, { location_id: 0, location_name: 'Transit' }, { location_id: 1, location_name: 'Gudang Utama' }, { location_id: WEBSITE, location_name: 'Website' }, { location_id: 9, location_name: 'Website Lama' }];
+let shape = { bySku: 'real', allStocks: 'ok', locations: 'ok' };
 
 // Items: one group per SKU unless told otherwise. stock[location] = { on_hand, reserved }.
 const items = new Map(); // item_id -> { item_id, item_code, item_group_id, name, stock }
@@ -40,6 +52,7 @@ function addItem(sku, group) {
 }
 ['SJP-RED-01', 'SJP-BLUE-02', 'SJP-PURPLE-03'].forEach((sku) => addItem(sku, 9100)); // one group, three variants
 ['T-SHARED', 'FCI-HITAM', 'T-OTHER-GROUP'].forEach((sku) => addItem(sku));
+addItem('T-NOT-IN-JUBELIO-2'); // a near miss: found by a search for T-NOT-IN-JUBELIO, but not that SKU
 const bySku = (sku) => [...items.values()].find((i) => i.item_code.toLowerCase() === String(sku).toLowerCase());
 const available = (item, loc) => (item.stock[loc] ? item.stock[loc].on_hand - item.stock[loc].reserved : null);
 
@@ -48,7 +61,8 @@ const orders = new Map();   // salesorder_id -> order
 const contacts = [];
 const calls = [];
 let logins = 0; let nextOrder = 400; let nextContact = 50; let nextToken = 0;
-let mode = { down: false, dropAfterCreate: false, wrongPassword: false };
+let mode = { down: false, dropAfterCreate: false, wrongPassword: false, loginError: null };
+const skuFail = new Map(); // sku (lower case) -> { status, message }
 
 const read = (req) => new Promise((res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => res(b)); });
 const send = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
@@ -100,7 +114,7 @@ async function webhook(body, { sign = 'ok', header = SIGNATURE_HEADER, form = 'h
   return { status: r.status, body: await r.text() };
 }
 
-http.createServer(async (req, res) => {
+const server = http.createServer(async (req, res) => {
   const raw = await read(req);
   let body = {};
   try { body = raw ? JSON.parse(raw) : {}; } catch { /* left empty */ }
@@ -110,11 +124,15 @@ http.createServer(async (req, res) => {
   /* ---------- control ---------- */
   if (path === '/__mode') {
     if (body.expireTokens) tokens.clear();
-    mode = { down: false, dropAfterCreate: false, wrongPassword: false, ...body, expireTokens: undefined };
+    mode = { down: false, dropAfterCreate: false, wrongPassword: false, loginError: null, ...body, expireTokens: undefined };
     return send(res, 200, mode);
   }
   if (path === '/__state') {
-    return send(res, 200, { logins, calls, orders: [...orders.values()], contacts, items: [...items.values()].map((i) => ({ sku: i.item_code, item_id: i.item_id, group: i.item_group_id, available: available(i, WEBSITE), reserved: i.stock[WEBSITE]?.reserved })) });
+    return send(res, 200, { logins, calls, orders: [...orders.values()], contacts, items: [...items.values()].map((i) => ({ sku: i.item_code, item_id: i.item_id, group: i.item_group_id, available: available(i, WEBSITE), pusat: available(i, PUSAT), reserved: i.stock[WEBSITE]?.reserved })) });
+  }
+  if (path === '/__shape') {
+    shape = { ...shape, ...body };
+    return send(res, 200, shape);
   }
   if (path === '/__stock') {
     const item = bySku(body.sku);
@@ -123,6 +141,11 @@ http.createServer(async (req, res) => {
     const reserved = item.stock[loc]?.reserved || 0;
     if (body.available === null) delete item.stock[loc]; // the item has never been at this location
     else item.stock[loc] = { on_hand: body.available + reserved, reserved };
+    return send(res, 200, { ok: true });
+  }
+  if (path === '/__skufail') {
+    if (body.status) skuFail.set(String(body.sku).toLowerCase(), { status: body.status, message: body.message || 'Internal error' });
+    else skuFail.delete(String(body.sku).toLowerCase());
     return send(res, 200, { ok: true });
   }
   if (path === '/__item') return send(res, 200, addItem(body.sku, body.group));
@@ -151,6 +174,10 @@ http.createServer(async (req, res) => {
 
   if (req.method === 'POST' && path === '/login') {
     logins += 1;
+    if (mode.loginError) {
+      const e = mode.loginError;
+      return send(res, e.status, { statusCode: e.status, error: 'Internal Server Error', message: e.message ?? 'An internal server error occurred', ...(e.code ? { code: e.code } : {}) });
+    }
     if (mode.wrongPassword || body.email !== EMAIL || body.password !== PASSWORD) return send(res, 500, { statusCode: 500, error: 'Internal Server Error', message: 'An internal server error occurred', code: 'Invalid email or password' });
     nextToken += 1;
     const token = `tes-token-${nextToken}-${Math.random().toString(36).slice(2)}`;
@@ -160,6 +187,7 @@ http.createServer(async (req, res) => {
   if (!tokens.has(req.headers.authorization)) return unauthorized(res);
 
   if (req.method === 'GET' && path === '/locations/') {
+    if (shape.locations === 'error') return notFound(res);
     if (!url.searchParams.get('pageSize')) return refuse(res, '"pageSize" is required');
     const q = (url.searchParams.get('q') || '').toLowerCase();
     const data = locations.filter((l) => l.location_name.toLowerCase().includes(q));
@@ -167,13 +195,50 @@ http.createServer(async (req, res) => {
   }
   let m = path.match(/^\/inventory\/items\/by-sku\/(.+)$/);
   if (req.method === 'GET' && m) {
+    const fail = skuFail.get(decodeURIComponent(m[1]).toLowerCase());
+    if (fail) return send(res, fail.status, { statusCode: fail.status, error: 'Server Error', message: fail.message });
     const item = bySku(decodeURIComponent(m[1]));
     if (!item) return notFound(res); // ASSUMED status for a SKU Jubelio does not have
     const group = [...items.values()].filter((i) => i.item_group_id === item.item_group_id);
-    return send(res, 200, { item_group_id: item.item_group_id, item_group_name: item.name, sell_unit: 'Pcs', sell_tax_id: -1, product_skus: group.map((i) => ({ item_id: i.item_id, item_code: i.item_code, sell_price: 1, end_qty: 0 })) });
+    if (shape.bySku === 'product_skus') {
+      return send(res, 200, { item_group_id: item.item_group_id, item_group_name: item.name, sell_unit: 'Pcs', sell_tax_id: -1, product_skus: group.map((i) => ({ item_id: i.item_id, item_code: i.item_code, sell_price: 1, end_qty: 0 })) });
+    }
+    // The real account's answer: the group's own fields only; `variations` is the label list.
+    return send(res, 200, {
+      item_group_id: item.item_group_id, item_group_name: item.name, description: '', notes: null, sell_tax_id: -1, buy_tax_id: -1, sales_acct_id: 28, cogs_acct_id: 30,
+      invt_acct_id: 4, sell_this: true, buy_this: true, stock_this: true, dropship_this: false, uom_id: -1, sell_unit: 'Pcs', buy_unit: 'Pcs', is_active: true,
+      purch_acct_id: 4, status: null, item_category_id: 1, package_content: null, package_weight: 100, package_height: 1, package_width: 1, package_length: 1,
+      variations: [{ label: 'Warna', values: group.map((i) => i.item_code.split('-')[1] || 'Satu') }], sell_price: 1, buy_price: 0, last_modified: new Date().toISOString(), brand_id: null,
+    });
+  }
+  // The item list (real shape): one entry per group, its variants in `variants`. q matches loosely.
+  if (req.method === 'GET' && path === '/inventory/items/') {
+    if (!url.searchParams.get('pageSize')) return refuse(res, '"pageSize" is required');
+    const q = (url.searchParams.get('q') || '').toLowerCase();
+    const groups = [...new Set([...items.values()].filter((i) => i.item_code.toLowerCase().includes(q) || i.name.toLowerCase().includes(q)).map((i) => i.item_group_id))];
+    const data = groups.map((g) => {
+      const group = [...items.values()].filter((i) => i.item_group_id === g);
+      return {
+        item_group_id: g, item_name: group[0].name, variations: [{ label: 'Warna', values: group.map((i) => i.item_code) }], last_modified: new Date().toISOString(),
+        variants: group.map((i) => ({ item_group_id: g, item_id: i.item_id, item_code: i.item_code, item_name: i.name, is_bundle: false, variation_values: [{ label: 'Warna', value: i.item_code }], end_qty: 0, order_qty: 0, available_qty: 0, sell_price: 1 })),
+      };
+    });
+    return send(res, 200, { data, totalCount: data.length });
+  }
+  // The stock list (real shape): `locations`, and per item its `location_stocks`.
+  if (req.method === 'GET' && path === '/inventory/') {
+    if (!url.searchParams.get('pageSize')) return refuse(res, '"pageSize" is required');
+    const q = (url.searchParams.get('q') || '').toLowerCase();
+    const data = [...items.values()].filter((i) => i.item_code.toLowerCase().includes(q)).map((i) => ({
+      item_id: i.item_id, item_code: i.item_code, item_name: i.name, is_bundle: false,
+      location_stocks: Object.entries(i.stock).map(([loc, st]) => ({ item_id: i.item_id, location_id: Number(loc), on_hand: st.on_hand, on_order: 0, reserved: st.reserved, available: st.on_hand - st.reserved })),
+    }));
+    return send(res, 200, { channels: [], locations: locations.filter((l) => l.location_id <= 0).map((l) => ({ location_id: l.location_id, location_name: l.location_name })), data, totalCount: data.length, channel_status: [] });
   }
   if (req.method === 'POST' && path === '/inventory/items/all-stocks/') {
+    if (shape.allStocks === 'error') return send(res, 500, { statusCode: 500, error: 'Internal Server Error', message: 'An internal server error occurred' });
     if (!Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > 200) return refuse(res, '"ids" must contain 1 to 200 items');
+    if (shape.allStocks === 'odd') return send(res, 200, { data: body.ids.map((id) => items.get(Number(id))).filter(Boolean).map((i) => ({ item_id: String(i.item_id), item_code: i.item_code, total: 0 })) });
     // As in the specification's examples, the ids in the answer are strings.
     const data = body.ids.map((id) => items.get(Number(id))).filter(Boolean).map((i) => ({
       item_id: String(i.item_id), item_code: i.item_code, item_name: i.name, item_group_id: String(i.item_group_id), is_bundle: false,
@@ -215,4 +280,8 @@ http.createServer(async (req, res) => {
     return o ? send(res, 200, { ...o, tracking_number: o.tracking_no }) : notFound(res);
   }
   notFound(res);
-}).listen(Number(port), () => console.log('mock jubelio on', port));
+});
+// Longer than the slowest gap between two calls of a test (a few database commands), so a test
+// never sends on a kept-alive connection the stand-in is just closing ("other side closed").
+server.keepAliveTimeout = 120000;
+server.listen(Number(port), () => console.log('mock jubelio on', port));

@@ -138,13 +138,18 @@ check('...and every SKU in it is a plain item code', Object.values(SKU_MAP).ever
 /* ====================================================================================== */
 // Run after "on", on a server restarted WITHOUT JUBELIO_STOCK_BUFFER: the default buffer of 2.
 if (PHASE === 'buffer') {
-  console.log('The stock buffer left to the marketplaces (default 2)');
+  console.log('The stock buffer left to the marketplaces (default 2), at "Pusat" (id -1, as on the real account)');
   sql("UPDATE orders SET status = 'expired' WHERE status = 'pending'");
-  const setStock = (sku, available) => mock('/__stock', { sku, available });
-  const hook = (body) => mock('/__webhook', body);
+  const PUSAT = -1;
+  const setStock = (sku, available) => mock('/__stock', { sku, available, location: PUSAT });
+  const hook = (body) => mock('/__webhook', { location: PUSAT, ...body });
+  // GET /locations/ refused: the location is found by name in the `locations` of GET /inventory/.
+  await mock('/__shape', { locations: 'error' });
   // SKUs with no paid order still waiting for Jubelio, so nothing else is held on them.
   for (const [sku, n] of [['FCI-HITAM', 10], ['SJP-BLUE-02', 2], ['SJP-PURPLE-03', 1], ['T-SHARED', 3]]) await setStock(sku, n);
   check('the scheduled job runs', await tick() === 200);
+  const where = rows("SELECT value FROM jubelio_state WHERE key = 'location'")[0];
+  check('"Pusat" is found by name, with its id -1 (a negative id is a real id)', Boolean(where) && JSON.parse(where.value).id === -1 && JSON.parse(where.value).name === 'Pusat' && (await jb()).sync.ok === true, where && where.value);
   check('full sync: Jubelio 10 available, buffer 2 -> the site shows 8', await qty('iceglow', 'hitam') === 8, String(await qty('iceglow', 'hitam')));
   check('full sync: Jubelio 2 -> 0', await qty('vortex', 'biru') === 0, String(await qty('vortex', 'biru')));
   check('full sync: Jubelio 1 -> 0, never below', await qty('vortex', 'ungu') === 0, String(await qty('vortex', 'ungu')));
@@ -158,7 +163,12 @@ if (PHASE === 'buffer') {
   await setStock('SJP-BLUE-02', 1);
   await hook({ action: 'update-qty', sku: 'SJP-BLUE-02' });
   check('webhook: Jubelio 1 -> 0, never below', await until(async () => await qty('vortex', 'biru') === 0) === true, String(await qty('vortex', 'biru')));
-  check('Jubelio\'s own figure is kept as read (the buffer is the site\'s only)', (await state()).items.find((i) => i.sku === 'FCI-HITAM').available === 7);
+  check('Jubelio\'s own figure is kept as read (the buffer is the site\'s only)', (await state()).items.find((i) => i.sku === 'FCI-HITAM').pusat === 7);
+  await setStock('SJP-BLUE-02', 6);
+  await mock('/__webhook', { action: 'update-qty', sku: 'SJP-BLUE-02', location: 7 });
+  await wait(1200);
+  check('a change at another location (Website, 7) is not ours', await qty('vortex', 'biru') === 0, String(await qty('vortex', 'biru')));
+  await mock('/__shape', { locations: 'ok' });
   r = await admin('GET', '/api/admin/jubelio');
   check('the admin status carries the buffer in force', r.status === 200 && r.data.buffer === 2, JSON.stringify(r.data.buffer));
   console.log(`\n${passed} passed, ${failed} failed`);
@@ -212,6 +222,87 @@ await tick();
 st = await jb();
 check('with the password right again, the next run logs in and syncs', st.sync.ok === true && Date.now() - st.sync.at < 20000, JSON.stringify(st.sync));
 
+console.log('A login Jubelio refuses for another reason');
+let jr;
+const itemRows = () => JSON.stringify(rows('SELECT sku, item_id, item_group_id, note FROM jubelio_items ORDER BY sku'));
+const forceLogin = () => sql("DELETE FROM jubelio_state WHERE key IN ('token', 'login_block')");
+const blocked = () => rows("SELECT key FROM jubelio_state WHERE key = 'login_block'").length > 0;
+await clearLimits();
+const syncedAt = st.sync.at;
+const itemsBefore = itemRows();
+sql('UPDATE jubelio_items SET checked_at = 0'); // every SKU due for a look-up
+await mock('/__mode', { expireTokens: true, loginError: { status: 500, message: 'Database timeout on auth service' } });
+forceLogin();
+s = await state();
+jr = await admin('POST', '/api/admin/jubelio/retry', {});
+check('a 500 at login that is not "wrong password" is its own error, with the status and Jubelio\'s words', jr.status === 200 && jr.data.sync.ok === false && jr.data.sync.error.code === 'login_error' && jr.data.sync.error.status === 500 && jr.data.sync.error.detail === 'Database timeout on auth service', JSON.stringify(jr.data.sync));
+check('...the last synced time stays as it was', jr.data.sync.at === syncedAt, `${jr.data.sync.at} vs ${syncedAt}`);
+check('...no SKU is marked unknown, none changed', itemRows() === itemsBefore && jr.data.unknownSkus.length === 1 && jr.data.unknownSkus[0].sku === 'T-NOT-IN-JUBELIO' && !jr.data.unknownSkus[0].problem, itemRows());
+check('...ONE login attempt for the whole round, and no login block (it is not a wrong password)', (await state()).logins - s.logins === 1 && !blocked(), `${(await state()).logins - s.logins} logins`);
+
+// The real staging case: nothing known yet, and Jubelio answers 500 with code "Email not confirmed".
+sql('DELETE FROM jubelio_items');
+sql("DELETE FROM jubelio_state WHERE key IN ('sync', 'token', 'login_block')");
+await clearLimits();
+await mock('/__mode', { loginError: { status: 500, code: 'Email not confirmed' } });
+jr = await admin('POST', '/api/admin/jubelio/retry', {});
+check('first sync, login refused with code "Email not confirmed": that code is reported, not the generic message', jr.data.sync && jr.data.sync.ok === false && jr.data.sync.error.code === 'login_error' && jr.data.sync.error.status === 500 && jr.data.sync.error.detail === 'Email not confirmed', JSON.stringify(jr.data.sync));
+check('...the stock is never reported as synced', jr.data.sync.at === null, JSON.stringify(jr.data.sync));
+check('...and no SKU is marked "Jubelio does not have it"', rows('SELECT COUNT(*) AS n FROM jubelio_items')[0].n === 0 && jr.data.unknownSkus.length === 6 && jr.data.unknownSkus.every((u) => !u.checked && !u.problem), JSON.stringify(jr.data.unknownSkus.map((u) => [u.sku, u.checked])));
+check('..."Email not confirmed" does not block the next login', !blocked());
+s = await state();
+await tick();
+check('...so the next run tries again, once', (await state()).logins - s.logins === 1 && (await jb()).sync.error.detail === 'Email not confirmed', String((await state()).logins - s.logins));
+
+// Logged in, but every SKU look-up fails: nothing known, and Jubelio is still asked before "synced".
+await mock('/__mode', {});
+const allSkus = ['SJP-RED-01', 'SJP-BLUE-02', 'SJP-PURPLE-03', 'T-SHARED', 'FCI-HITAM', 'T-NOT-IN-JUBELIO'];
+for (const sku of allSkus) await mock('/__skufail', { sku, status: 502, message: 'Bad gateway' });
+await clearLimits();
+s = await state();
+jr = await admin('POST', '/api/admin/jubelio/retry', {});
+const asked = (await state()).calls.slice(s.calls.length).map((x) => x.path);
+check('with no SKU known, a sync is only reported done after Jubelio really answered', jr.data.sync.ok === true && asked.includes('/login') && asked.includes('/locations/'), asked.join(' '));
+check('...and SKUs whose look-up failed are Jubelio errors, not "Jubelio does not have it"', jr.data.unknownSkus.length === 6 && jr.data.unknownSkus.every((u) => u.checked && u.problem && u.problem.code === 'server_error' && u.problem.status === 502 && u.problem.detail === 'Bad gateway'), JSON.stringify(jr.data.unknownSkus[0]));
+for (const sku of allSkus) await mock('/__skufail', { sku });
+await clearLimits();
+jr = await admin('POST', '/api/admin/jubelio/retry', {});
+check('Jubelio answering again: every SKU is looked up again and synced', jr.data.sync.ok === true && Date.now() - jr.data.sync.at < 20000 && jr.data.unknownSkus.length === 1 && jr.data.unknownSkus[0].sku === 'T-NOT-IN-JUBELIO' && !jr.data.unknownSkus[0].problem && await qty('vortex', 'merah') === 12, JSON.stringify(jr.data.unknownSkus));
+
+console.log('One SKU\'s error after a good login');
+await mock('/__skufail', { sku: 'SJP-BLUE-02', status: 502, message: 'Bad gateway' });
+await mock('/__skufail', { sku: 'T-NOT-IN-JUBELIO', status: 503, message: 'Upstream busy' });
+const blueBefore = rows("SELECT item_id FROM jubelio_items WHERE sku = 'SJP-BLUE-02'")[0].item_id;
+sql('UPDATE jubelio_items SET checked_at = 0');
+await clearLimits();
+jr = await admin('POST', '/api/admin/jubelio/retry', {});
+check('a 5xx for a known SKU: it stays known, and the sync goes on for all', jr.data.sync.ok === true && rows("SELECT item_id FROM jubelio_items WHERE sku = 'SJP-BLUE-02'")[0].item_id === blueBefore && blueBefore != null && !jr.data.unknownSkus.some((u) => u.sku === 'SJP-BLUE-02'), JSON.stringify(jr.data.unknownSkus));
+const busy = jr.data.unknownSkus.find((u) => u.sku === 'T-NOT-IN-JUBELIO');
+check('a 5xx for a SKU not known: a Jubelio error with its status and words, not "Jubelio does not have it"', jr.data.unknownSkus.length === 1 && busy.problem && busy.problem.code === 'server_error' && busy.problem.status === 503 && busy.problem.detail === 'Upstream busy', JSON.stringify(busy));
+await mock('/__skufail', { sku: 'SJP-BLUE-02' });
+await mock('/__skufail', { sku: 'T-NOT-IN-JUBELIO' });
+await clearLimits();
+jr = await admin('POST', '/api/admin/jubelio/retry', {});
+const gone = jr.data.unknownSkus.find((u) => u.sku === 'T-NOT-IN-JUBELIO');
+check('a genuine 404 marks that SKU, and only it, as one Jubelio does not have', jr.data.unknownSkus.length === 1 && gone.checked === true && !gone.problem, JSON.stringify(jr.data.unknownSkus));
+
+console.log('How Jubelio answers a SKU look-up');
+const knownIds = () => JSON.stringify(rows('SELECT sku, item_id, item_group_id FROM jubelio_items WHERE item_id IS NOT NULL ORDER BY sku'));
+s = await state();
+const mockIds = JSON.stringify(s.items.filter((i) => ['FCI-HITAM', 'SJP-BLUE-02', 'SJP-PURPLE-03', 'SJP-RED-01', 'T-SHARED'].includes(i.sku)).sort((a, b) => (a.sku < b.sku ? -1 : 1)).map((i) => ({ sku: i.sku, item_id: i.item_id, item_group_id: i.group })));
+const lookUp = async () => { sql('UPDATE jubelio_items SET checked_at = 0'); await clearLimits(); const before = (await state()).calls.length; const res = await admin('POST', '/api/admin/jubelio/retry', {}); return { res, asked: (await state()).calls.slice(before).map((x) => x.path) }; };
+let look = await lookUp();
+check('by-sku answering the group WITHOUT a variant list (the real shape): each item is found in the variants of /inventory/items/?q=', knownIds() === mockIds && look.asked.includes('/inventory/items/') && look.res.data.sync.ok === true, `${knownIds()} vs ${mockIds}`);
+const units = rows('SELECT DISTINCT unit FROM jubelio_items WHERE item_id IS NOT NULL').map((x) => x.unit);
+check('...with the selling unit from by-sku\'s answer for the same group (the list does not give it)', units.length === 1 && units[0] === 'Pcs', JSON.stringify(units));
+check('...a search that finds only a near miss (T-NOT-IN-JUBELIO-2) is not the SKU: only an exact item code counts', look.res.data.unknownSkus.length === 1 && look.res.data.unknownSkus[0].sku === 'T-NOT-IN-JUBELIO' && !look.res.data.unknownSkus[0].problem, JSON.stringify(look.res.data.unknownSkus));
+await mock('/__shape', { bySku: 'product_skus' });
+look = await lookUp();
+check('the documented shape (variants in product_skus) still resolves, with no list search for the known SKUs', knownIds() === mockIds && look.asked.filter((x) => x === '/inventory/items/').length === 1, look.asked.join(' '));
+await mock('/__shape', { bySku: 'real' });
+await clearLimits();
+st = await jb();
+
 console.log('Stock follows Jubelio');
 check('a mapped row shows what Jubelio has available at the website location', await qty('vortex', 'merah') === 12 && await qty('iceglow', 'hitam') === 4);
 check('...the Website location, not another one whose name contains it or the main warehouse', (await state()).items.find((i) => i.sku === 'FCI-HITAM').available === 4);
@@ -245,6 +336,21 @@ check('an empty item list means the whole group', await until(async () => await 
 r = await hook({ action: 'update-qty', sku: 'SJP-RED-01' }); await hook({ action: 'update-qty', sku: 'SJP-RED-01' });
 await wait(800);
 check('the same webhook twice changes nothing', r.status === 200 && await qty('vortex', 'merah') === 8);
+
+s = await state();
+await mock('/__shape', { allStocks: 'odd' });
+await setStock('SJP-RED-01', 5);
+await tick();
+check('all-stocks answering without location_stocks: the stock is read from GET /inventory/?q= instead', await qty('vortex', 'merah') === 5 && (await state()).calls.slice(s.calls.length).some((x) => x.path === '/inventory/'), String(await qty('vortex', 'merah')));
+await mock('/__shape', { allStocks: 'error' });
+await setStock('SJP-RED-01', 7);
+await tick();
+check('all-stocks failing with a 500: the same, and the sync counts as done', await qty('vortex', 'merah') === 7 && (await jb()).sync.ok === true, String(await qty('vortex', 'merah')));
+await mock('/__shape', { allStocks: 'ok' });
+await setStock('SJP-RED-01', 8);
+s = await state();
+await tick();
+check('...and back on all-stocks, nothing read one by one', await qty('vortex', 'merah') === 8 && !(await state()).calls.slice(s.calls.length).some((x) => x.path === '/inventory/'));
 
 console.log('Units the site is holding');
 // Jubelio: 8 available. One buyer has 2 waiting for payment.

@@ -307,7 +307,20 @@
     location_unknown: 'Lokasi stok website nggak ketemu di Jubelio. Cek nama lokasinya di pengaturan.',
     bad_answer: 'Jawaban Jubelio nggak seperti biasanya.',
   };
-  const jbError = (e) => (!e ? '' : (JB_ERROR[e.code] || 'Ada kendala di sistem website. Coba lagi; kalau tetap begini, kabari developer.') + (e.detail && (e.code === 'rejected' || e.code === 'unmapped_item') ? ': ' + e.detail : ''));
+  const noDot = (t) => String(t || '').replace(/[.\s]+$/, '');
+  /* The login itself failed for a reason other than a wrong password: Jubelio's own words
+     (its `code`, e.g. "Email not confirmed") and what to do about it. */
+  function loginError(e) {
+    const said = noDot(e.detail);
+    const hint = /email not confirmed/i.test(said)
+      ? 'Buka email verifikasi dari Jubelio untuk user website dan konfirmasi dulu.'
+      : 'Cek email dan password user website di Cloudflare.';
+    return 'Jubelio menolak login' + (e.status ? ' (status ' + e.status + ')' : '') + (said ? ': ' + said : '') + '. ' + hint;
+  }
+  const jbError = (e) => (!e ? '' : e.code === 'login_error' ? loginError(e)
+    : (JB_ERROR[e.code] || 'Ada kendala di sistem website. Coba lagi; kalau tetap begini, kabari developer.') + (e.detail && (e.code === 'rejected' || e.code === 'unmapped_item') ? ': ' + e.detail : ''));
+  // A SKU whose look-up failed (not a "Jubelio does not have it"): Jubelio's error, said as such.
+  const skuProblem = (p) => 'Jubelio error waktu mengecek SKU ini' + (p.status ? ' (status ' + p.status + ')' : '') + (p.detail ? ': ' + noDot(p.detail) : '') + '. Stoknya masih diisi manual; dicek lagi otomatis.';
   const jbRow = (head, sub) => el('li', {}, el('div', { class: 'who-name' }, el('b', { text: head }), el('small', { text: sub })));
   const jbList = (id, rows, none) => { $(id).replaceChildren(...rows); $(id).hidden = !rows.length; $(id + '-note').textContent = rows.length ? '' : none; };
   const rowName = (r) => r.name + (r.label ? ' · ' + r.label : '');
@@ -321,7 +334,7 @@
     if (j.sync && !j.sync.ok) $('jb-sync-error').textContent = 'Percobaan terakhir menyamakan stok gagal' + (j.sync.failedAt ? ' (' + when(j.sync.failedAt) + ')' : '') + ': ' + jbError(j.sync.error);
     jbList('jb-waiting', j.waiting.map((o) => jbRow(o.id + ' · lunas ' + when(o.paid), (o.error ? jbError(o.error) : 'Lagi antre dikirim.') + ' Sudah dicoba ' + o.tries + '×.')), 'Semua pesanan lunas sudah masuk Jubelio.');
     jbList('jb-flagged', j.flagged.map((o) => jbRow(o.id, JB_FLAG[o.flag] || o.flag)), 'Nggak ada pesanan yang dibatalkan atau hilang di Jubelio.');
-    jbList('jb-unknown', j.unknownSkus.map((u) => jbRow(u.sku, 'Dipakai untuk: ' + u.rows.map(rowName).join(', ') + '. ' + (u.checked ? 'Jubelio nggak punya SKU ini, jadi stoknya masih diisi manual.' : 'Belum dicek ke Jubelio.'))), 'Semua SKU di daftar website dikenal Jubelio.');
+    jbList('jb-unknown', j.unknownSkus.map((u) => jbRow(u.sku, 'Dipakai untuk: ' + u.rows.map(rowName).join(', ') + '. ' + (u.problem ? skuProblem(u.problem) : u.checked ? 'Jubelio nggak punya SKU ini, jadi stoknya masih diisi manual.' : 'Belum dicek ke Jubelio.'))), 'Semua SKU di daftar website dikenal Jubelio.');
     jbList('jb-unmapped', j.unmapped.map((r) => jbRow(rowName(r), 'Belum punya SKU: stok diisi manual, pesanannya nggak dikirim ke Jubelio.')), 'Semua produk sudah punya SKU.');
     const refused = j.webhook.refused;
     $('jb-webhook').textContent = (j.webhook.last ? 'Kabar terakhir dari Jubelio (webhook): ' + when(j.webhook.last) + '.' : 'Belum ada kabar (webhook) dari Jubelio.')
@@ -339,7 +352,8 @@
     try {
       const j = await api('POST', '/admin/jubelio/retry', {});
       renderJubelio(j);
-      const bad = (j.sync && !j.sync.ok) || j.waiting.length;
+      // "Beres" only after a sync that really reached Jubelio, nothing waiting, and no SKU look-up that failed.
+      const bad = !j.sync || !j.sync.ok || j.waiting.length || j.unknownSkus.some((u) => u.problem);
       msg.className = 'msg ' + (bad ? 'bad' : 'ok');
       msg.textContent = bad ? 'Sudah dicoba, tapi masih ada yang belum beres. Lihat di bawah.' : 'Beres: stok sudah disamakan dan nggak ada pesanan yang tertinggal.';
       loadSummary();

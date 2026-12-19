@@ -101,6 +101,42 @@ if (PHASE === 'buffer') {
   await page.screenshot({ path: `${OUT}/jubelio-3-panel-hp.png`, fullPage: true });
   await page.setViewport({ width: 1100, height: 900, deviceScaleFactor: 1 });
 
+  console.log('The Jubelio tab when the login is refused');
+  const press = async () => {
+    sql("DELETE FROM rate_events WHERE bucket LIKE 'jbretry:%'");
+    await page.$eval('#jb-retry', (b) => b.click());
+    await wait(600); await page.waitForNetworkIdle({ idleTime: 400 }).catch(() => {});
+  };
+  const notBeres = async () => !/Beres/.test(await text('#jb-msg')) && /belum beres/.test(await text('#jb-msg')) && await page.$eval('#jb-msg', (n) => n.classList.contains('bad'));
+  const syncedLine = await text('#jb-state');
+  await mock('/__mode', { expireTokens: true, loginError: { status: 500, message: 'Auth service unavailable' } });
+  sql("DELETE FROM jubelio_state WHERE key IN ('token', 'login_block')");
+  await press();
+  check('a login refused for another reason is said plainly, with the status and Jubelio\'s words', (await text('#jb-sync-error')).includes('Jubelio menolak login (status 500): Auth service unavailable. Cek email dan password user website di Cloudflare.'), await text('#jb-sync-error'));
+  check('...the last sync time on the panel does not move', await text('#jb-state') === syncedLine, await text('#jb-state'));
+  check('..."Coba lagi sekarang" does not say "Beres"', await notBeres(), await text('#jb-msg'));
+  // The real staging case: nothing synced yet, Jubelio answers 500 with code "Email not confirmed".
+  sql('DELETE FROM jubelio_items');
+  sql("DELETE FROM jubelio_state WHERE key IN ('sync', 'token', 'login_block')");
+  await mock('/__mode', { loginError: { status: 500, code: 'Email not confirmed' } });
+  await press();
+  check('"Email not confirmed" is shown in Jubelio\'s words, with what to do', (await text('#jb-sync-error')).includes('Jubelio menolak login (status 500): Email not confirmed. Buka email verifikasi dari Jubelio untuk user website dan konfirmasi dulu.'), await text('#jb-sync-error'));
+  check('...the stock is not said to be synced', /Stok belum pernah disamakan/.test(await text('#jb-state')), await text('#jb-state'));
+  check('...no SKU is said to be missing in Jubelio: they are not checked yet', !/nggak punya SKU ini/.test(await text('#jb-unknown')) && /Belum dicek ke Jubelio/.test(await text('#jb-unknown')), await text('#jb-unknown'));
+  check('..."Coba lagi sekarang" does not say "Beres"', await notBeres(), await text('#jb-msg'));
+  await page.screenshot({ path: `${OUT}/jubelio-6-login-ditolak.png`, fullPage: true });
+  // Logged in, but Jubelio answers one SKU's look-up with an error.
+  await mock('/__mode', {});
+  await mock('/__skufail', { sku: 'FCI-HITAM', status: 502, message: 'Bad gateway' });
+  await press();
+  const unknownText = await text('#jb-unknown');
+  check('a SKU whose look-up failed is shown as a Jubelio error, not as missing', /FCI-HITAM/.test(unknownText) && /Jubelio error waktu mengecek SKU ini \(status 502\): Bad gateway/.test(unknownText) && !/nggak punya SKU ini/.test(unknownText) && await text('#jb-sync-error') === '', unknownText);
+  check('..."Coba lagi sekarang" does not say "Beres" while that is so', await notBeres(), await text('#jb-msg'));
+  await page.screenshot({ path: `${OUT}/jubelio-7-sku-error.png`, fullPage: true });
+  await mock('/__skufail', { sku: 'FCI-HITAM' });
+  await press();
+  check('once Jubelio answers, the errors are gone and the stock is synced', await text('#jb-sync-error') === '' && /Stok terakhir disamakan/.test(await text('#jb-state')) && await page.$eval('#jb-unknown', (n) => n.hidden), await text('#jb-unknown'));
+
   console.log('Orders');
   await open('orders');
   await page.waitForSelector('#order-list .order');

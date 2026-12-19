@@ -63,7 +63,13 @@ const logged = (where, e) => { if (!(e instanceof jubelio.JubelioError)) console
 
 /* Asks Jubelio for the item behind each SKU of the map that is new, unknown, or due for a
    re-check, and remembers the answers in jubelio_items. One SKU's trouble does not stop the
-   others; Jubelio being unreachable stops the run. */
+   others; Jubelio being unreachable, or the login failing, stops the run before anything is
+   written (see jubelio.ROUND_STOPPERS).
+     - Jubelio answers the SKU's item: it is known.
+     - Jubelio answers 404 (or lists no item with that code): it does not have the SKU (note NULL).
+     - any other error: the SKU keeps what it had (a known item stays known); a SKU not known
+       yet carries the error in `note`, so the admin page says "Jubelio error", not "Jubelio
+       does not have it", and it is asked again after SKU_RECHECK_UNKNOWN. */
 async function resolveItems(c, { force = false } = {}) {
   const skus = [...jubelio.skuPools(c.env).keys()];
   if (!skus.length) return;
@@ -77,15 +83,20 @@ async function resolveItems(c, { force = false } = {}) {
     return now - row.checked_at > SKU_RECHECK_KNOWN;
   }).slice(0, 60);
   for (const sku of due) {
-    let item = null; let note = null;
+    let item = null; let problem = null;
     try {
       item = await jubelio.itemBySku(c, sku);
     } catch (e) {
-      if (!(e instanceof jubelio.JubelioError) || ['unreachable', 'login_failed', 'login_busy', 'unauthorized', 'rate_limited'].includes(e.code)) throw e;
+      if (!(e instanceof jubelio.JubelioError) || jubelio.ROUND_STOPPERS.has(e.code)) throw e;
       if (have.get(sku)?.item_id != null) continue; // a known item stays known through one bad answer
-      note = e.code;
+      problem = JSON.stringify(errorOf(e));
     }
-    if (item) {
+    if (problem) {
+      await c.db.prepare(
+        `INSERT INTO jubelio_items (sku, item_id, note, checked_at) VALUES (?1, NULL, ?2, ?3)
+         ON CONFLICT(sku) DO UPDATE SET note = ?2, checked_at = ?3`,
+      ).bind(sku, problem, now).run();
+    } else if (item) {
       await c.db.prepare(
         `INSERT INTO jubelio_items (sku, item_id, item_group_id, unit, note, checked_at) VALUES (?1, ?2, ?3, ?4, NULL, ?5)
          ON CONFLICT(sku) DO UPDATE SET item_id = ?2, item_group_id = ?3, unit = ?4, note = NULL, checked_at = ?5`,
@@ -94,7 +105,7 @@ async function resolveItems(c, { force = false } = {}) {
       await c.db.prepare(
         `INSERT INTO jubelio_items (sku, item_id, note, checked_at) VALUES (?1, NULL, ?2, ?3)
          ON CONFLICT(sku) DO UPDATE SET item_id = NULL, item_group_id = NULL, available = NULL, synced_at = NULL, note = ?2, checked_at = ?3`,
-      ).bind(sku, note, now).run();
+      ).bind(sku, null, now).run();
     }
   }
 }
@@ -124,6 +135,8 @@ function heldQuery(rows) {
 export async function syncStock(c, { only = null, force = false } = {}) {
   const { db } = c;
   try {
+    // The login first: if it fails, nothing below runs, no SKU is marked and "synced" stays as it was.
+    await jubelio.signIn(c);
     await resolveItems(c, { force });
     const pools = jubelio.skuPools(c.env);
     const items = (await knownItems(c)).filter((r) => !only || only.has(r.sku));
@@ -131,7 +144,7 @@ export async function syncStock(c, { only = null, force = false } = {}) {
     if (items.length) {
       const location = await jubelio.locationId(c);
       const readFrom = Date.now() - STOCK_SETTLE_MS;
-      const available = await jubelio.availableAt(c, items.map((r) => r.item_id), location);
+      const available = await jubelio.availableAt(c, items.map((r) => ({ item_id: r.item_id, sku: r.sku })), location);
       const buffer = jubelio.stockBuffer(c.env);
       const now = Date.now();
       const statements = [];
@@ -149,6 +162,10 @@ export async function syncStock(c, { only = null, force = false } = {}) {
         written += 1;
       }
       for (let i = 0; i < statements.length; i += 40) await db.batch(statements.slice(i, i + 40));
+    } else {
+      // Nothing to read (no SKU known yet, or the first look-ups failed): a sync is only
+      // reported done once Jubelio has really answered with this token.
+      await jubelio.checkAccess(c);
     }
     if (!only) await jubelio.setState(db, 'sync', { at: Date.now(), ok: true, skus: written });
     return written;
@@ -237,7 +254,8 @@ function salesOrder(order, lines, items, location, contactId) {
 // When the next attempt may be made: 1, 2, 4, 8, 16, then every 30 minutes.
 const retryAfter = (tries) => Math.min(30, 2 ** Math.max(0, tries - 1)) * MIN;
 
-/* Delivers one paid order. Never throws; answers 'sent', 'skipped', 'busy' or 'failed'.
+/* Delivers one paid order. Never throws; answers 'sent', 'skipped', 'busy', 'failed', or
+   'stopped' (failed because Jubelio cannot be reached or logged into: no point trying the next).
    No second Jubelio order for the same site order:
      - one attempt at a time (a lease on the order's row, taken in one statement);
      - an attempt that is not the order's first asks Jubelio for a sales order with this
@@ -289,7 +307,7 @@ async function deliverOne(c, id) {
     logged('order delivery', e);
     await db.prepare("UPDATE orders SET jubelio_error = ?, jubelio_lock = NULL, jubelio_next_at = ? WHERE id = ? AND jubelio_state = 'queued'")
       .bind(JSON.stringify({ ...errorOf(e), at: Date.now() }), Date.now() + retryAfter(order.jubelio_tries), id).run();
-    return 'failed';
+    return e instanceof jubelio.JubelioError && jubelio.ROUND_STOPPERS.has(e.code) ? 'stopped' : 'failed';
   }
 }
 
@@ -304,7 +322,8 @@ export async function deliverOrders(c, { id = null, force = false, limit = 10 } 
   for (const row of results) {
     let result = 'failed';
     try { result = await deliverOne(c, row.id); } catch (e) { logged('order delivery', e); }
-    if (result === 'sent') out.sent += 1; else if (result === 'failed') out.failed += 1;
+    if (result === 'sent') out.sent += 1; else if (result === 'failed' || result === 'stopped') out.failed += 1;
+    if (result === 'stopped') break; // the other orders keep their turn for the next round
   }
   return out;
 }
@@ -353,7 +372,7 @@ export async function checkShipments(c, markShipped, { limit = 15 } = {}) {
       else await applySalesOrder(c.db, { ...so, salesorder_id: so.salesorder_id ?? row.jubelio_so_id }, markShipped);
     } catch (e) {
       logged('shipment check', e);
-      if (e instanceof jubelio.JubelioError && ['unreachable', 'login_failed', 'login_busy', 'rate_limited'].includes(e.code)) return;
+      if (e instanceof jubelio.JubelioError && jubelio.ROUND_STOPPERS.has(e.code)) return;
     }
   }
 }
@@ -369,6 +388,10 @@ export async function jubelioRows(env, db) {
     return sku && known.has(sku) ? sku : null;
   };
 }
+
+const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };
+// A SKU look-up's error as stored in jubelio_items.note: {code, status?, detail?} (older rows: the bare code).
+const problemOf = (note) => { const p = parse(note); return p && typeof p === 'object' && typeof p.code === 'string' ? p : { code: String(note) }; };
 
 export async function status(env) {
   const db = env.DB;
@@ -388,10 +411,9 @@ export async function status(env) {
     if (!sku) { unmapped.push(label(r)); continue; }
     const row = item.get(sku);
     if (row && row.item_id != null) continue;
-    if (!unknown.has(sku)) unknown.set(sku, { sku, checked: Boolean(row), ...(row?.note ? { problem: row.note } : {}), rows: [] });
+    if (!unknown.has(sku)) unknown.set(sku, { sku, checked: Boolean(row), ...(row?.note ? { problem: problemOf(row.note) } : {}), rows: [] });
     unknown.get(sku).rows.push(label(r));
   }
-  const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };
   const st = Object.fromEntries(state.results.map((r) => [r.key, parse(r.value)]));
   return {
     on: true,

@@ -41,23 +41,47 @@ ignored unless the base URL is `http://localhost:<port>`.
 minute per IP and per email). The token goes in the `authorization` header as is, is valid 12
 hours, and a 401 (`unauthorizedError` {statusCode, error, message}) means log in again.
 General limit 600 requests/minute per company (429).
+Seen on the real account (staging, Dec 2026): a user whose email was not yet verified gets
+**500** {statusCode: 500, error, message: "An internal server error occurred", `code`: "Email not
+confirmed"}. The useful words are in `code`, so the admin page shows `code` first. Only a
+wrong email or password (and 400/401) is `login_failed` and blocks logins for 5 minutes; every
+other refused login is `login_error` (status and Jubelio's words kept), which stops the round
+(nothing is marked, "last synced" is not moved) but does not block the next try. The login
+answer also carries `location_names` [{location_id: -1, location_name: "Pusat"}] and `roles`.
 
 **Locations.** `GET /locations/?page=&pageSize=&q=` (`pageSize` is required on list endpoints,
 200 at most; `q` filters by name) -> `getLocationsResponse` {`data`: [{`location_id`,
 `location_name`, ...}], `totalCount`}. The account has "Pusat" (all real stock, the one the
 marketplaces and the website sell from), "Transit", and "GUDANG WEBSITE" (made for a web-only
-stock that is no longer planned: unused, it can be left empty or removed).
+stock that is no longer planned: unused, it can be left empty or removed). On the real account
+**Pusat's id is -1** and Transit's 0: ids may be 0 or negative and are never taken as "missing".
+If `GET /locations/` does not list the name, the `locations` of `GET /inventory/` are used
+(real answer: [{location_id: -1, location_name: "Pusat"}, {location_id: 0, location_name: "Transit"}]).
 
 **Item by SKU.** `GET /inventory/items/by-sku/{sku}` -> `getProductResponse`: the item's whole
 group, {`item_group_id`, `sell_unit`, `product_skus`: [{`item_id`, `item_code`, ...}], ...}. The
 item is the entry whose `item_code` is the SKU. 404 `notFoundError` is taken to mean "no such
 SKU" (the path documents only 200/401/500).
+**The real account answers differently** (staging, Dec 2026, FCB-HITAM-03): 200 with the group's
+own fields only (`item_group_id`, `item_group_name`, `sell_unit`, ..., `variations`, `sell_price`,
+...) and NO `product_skus`; `variations` is only the label list [{label: "Warna", values: [...]}].
+So when by-sku does not name the item (in `product_skus`, `variants` or any list of the group),
+`GET /inventory/items/?page=1&pageSize=10&q={sku}` is asked: {`data`: [{`item_group_id`,
+`item_name`, `variations`, `variants`: [{`item_group_id`, `item_id`, `item_code`, `is_bundle`,
+`variation_values`, `end_qty`, `available_qty`, ...}]}], `totalCount`}. Only an entry whose
+`item_code` is exactly the SKU (capitals aside) counts; 404 or no exact match: no such SKU.
 
 **Stock.** `POST /inventory/items/all-stocks/` body {`ids`: [item_id, ...]} (1 to 200) ->
 `getProductStocksResponse` {`locations`, `data`: [{`item_id`, `item_code`, `location_stocks`:
 [{`location_id`, `on_hand`, `on_order`, `reserved`, `available`}], `total_stocks`}]}. In the
 specification's examples `item_id` and `location_id` are strings here, so they are compared as
-text. These are the four figures of Jubelio's Posisi Stok screen:
+text. Not yet seen on the real account (the staging probe now shows its answer for a resolved
+SKU): any item it does not give with a `location_stocks` list, or all of them if it fails for a
+reason that is not Jubelio as a whole, is read one by one from `GET /inventory/?page=1&pageSize=10&q={sku}`
+(real answer: {`channels`, `locations`, `data`: [{`item_id`, `item_code`, `is_bundle`,
+`location_stocks`: [{`item_id`, `location_id`, `location_code`, `on_hand`, `on_order`,
+`reserved`, `available`}], `total_stocks`}], `totalCount`, `channel_status`}), the entry with
+exactly this item code and item id. These are the four figures of Jubelio's Posisi Stok screen:
 
 | Screen | API field |
 |---|---|

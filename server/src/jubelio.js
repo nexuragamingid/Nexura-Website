@@ -117,6 +117,8 @@ export function stockRows(env, productId, variantId) {
 /* What can go wrong, as a short code the admin page turns into a sentence:
      unreachable    no answer in time, or no connection
      login_failed   Jubelio refused the email or password
+     login_error    the login failed some other way (`status` and `detail`: Jubelio's answer, e.g.
+                    500 "Email not confirmed"); nothing can be read from Jubelio until it works
      login_busy     another request is logging in and its token did not arrive in time
      unauthorized   401 even with a brand-new token
      rate_limited   429
@@ -127,11 +129,16 @@ export function stockRows(env, productId, variantId) {
 export class JubelioError extends Error {
   constructor(code, status = 0, detail = '') { super(code); this.code = code; this.status = status; this.detail = detail; }
 }
+/* The failures that stop a whole round (stock sync, deliveries, shipment checks): Jubelio cannot
+   be reached or the website cannot log in, so every further call would fail the same way and no
+   answer says anything about a single SKU or order. */
+export const ROUND_STOPPERS = new Set(['unreachable', 'login_failed', 'login_error', 'login_busy', 'unauthorized', 'rate_limited']);
 // Jubelio's own message, cut short and stripped to plain text, for the admin page.
-const messageOf = (data) => {
-  const m = data && typeof data === 'object' ? (data.message || data.error || data.code) : '';
-  return typeof m === 'string' ? m.replace(/[^\p{L}\p{N} .,:;_'"()\-/]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : '';
-};
+const plain = (m) => (typeof m === 'string' ? m.replace(/[^\p{L}\p{N} .,:;_'"()\-/]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : '');
+const messageOf = (data) => plain(data && typeof data === 'object' ? (data.message || data.error || data.code) : '');
+/* For a refused login Jubelio puts the useful words in `code` ("Invalid email or password",
+   "Email not confirmed") and a generic sentence in `message`: `code` first. */
+const loginMessageOf = (data) => (data && typeof data === 'object' ? plain(data.code) || plain(data.message) || plain(data.error) : '');
 function failure(res) {
   if (res.status === 0) return new JubelioError('unreachable');
   if (res.status === 401) return new JubelioError('unauthorized', 401);
@@ -177,7 +184,7 @@ export const setState = (db, key, value) => setStateQuery(db, key, value).run();
 
 // One per request or scheduled run: it keeps the token it read from the database for the calls
 // of that one piece of work (the database row stays the only lasting copy).
-export const client = (env) => ({ env, db: env.DB, login: null, token: null });
+export const client = (env) => ({ env, db: env.DB, login: null, token: null, failed: null });
 
 const usable = (t, rejected) => Boolean(t && typeof t.token === 'string' && t.token && t.token !== rejected && Date.now() - t.at < TOKEN_LIFE);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -220,23 +227,41 @@ async function logIn(c, rejected) {
     if (res.status === 0) throw new JubelioError('unreachable');
     if (res.status === 429) throw new JubelioError('rate_limited', 429);
     // Jubelio answers a wrong email or password with 500 and code "Invalid email or password".
+    // Anything else (500 "Email not confirmed", an outage, an answer without a token) is a
+    // login_error: no block, since retrying cannot lock the account out, but the round stops.
     const said = `${res.data?.code || ''} ${res.data?.message || ''}`;
+    const detail = loginMessageOf(res.data);
     if (/invalid|password|credential/i.test(said) || res.status === 401 || res.status === 400) {
       await setState(db, 'login_block', { until: Date.now() + LOGIN_BLOCK });
-      throw new JubelioError('login_failed', res.status);
+      throw new JubelioError('login_failed', res.status, detail);
     }
-    throw new JubelioError(res.status >= 500 ? 'server_error' : 'bad_answer', res.status);
+    throw new JubelioError('login_error', res.status, detail);
   } finally {
     await db.prepare("DELETE FROM jubelio_state WHERE key = 'login_lease'").run();
   }
 }
 
+/* A login that failed is not tried again by the same piece of work (one round, one request):
+   every later call answers the same error at once. Only "someone else is logging in" may be
+   waited out again. */
 async function tokenFor(c, rejected) {
+  if (c.failed) throw c.failed;
   if (usable(c.token, rejected)) return c.token.token;
   const stored = await storedToken(c, rejected);
   if (stored) return stored;
-  if (!c.login) c.login = logIn(c, rejected).finally(() => { c.login = null; });
+  if (!c.login) {
+    c.login = logIn(c, rejected)
+      .catch((e) => { if (!(e instanceof JubelioError) || e.code !== 'login_busy') c.failed = e; throw e; })
+      .finally(() => { c.login = null; });
+  }
   return c.login;
+}
+// A token for this piece of work: the one in use, or a new login (which throws if it fails).
+export const signIn = (c) => tokenFor(c, null);
+/* One cheap authorised read, so that a sync with nothing to read still proves Jubelio answers
+   and accepts the token before it is reported as done. */
+export async function checkAccess(c) {
+  await ok(c, 'GET', `/locations/?${query({ page: 1, pageSize: 1 })}`);
 }
 
 /* One authorised call. A 401 means the token is no longer good: it is dropped (unless a newer
@@ -262,40 +287,85 @@ const query = (params) => new URLSearchParams(Object.entries(params).map(([k, v]
 
 /* ------------------------------ the calls the shop uses ------------------------------ */
 
-/* The id of the location the website sells from ("Pusat" in production). JUBELIO_LOCATION is its id, or its name as shown in
-   Jubelio (GET /locations/, matched exactly, capitals aside); the answer is remembered. */
+// An id as Jubelio writes it (a number, or digits in a string), or null. Ids may be 0 or negative:
+// the "Pusat" location is -1.
+const intId = (v) => ((typeof v === 'number' && Number.isInteger(v)) || (typeof v === 'string' && /^-?\d+$/.test(v.trim())) ? Number(v) : null);
+const sameText = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase();
+// A JubelioError that says something about this one question, not about Jubelio as a whole.
+const answerError = (e) => e instanceof JubelioError && !ROUND_STOPPERS.has(e.code);
+
+/* The id of the location the website sells from ("Pusat" in production, id -1). JUBELIO_LOCATION
+   is its id, or its name as shown in Jubelio, matched exactly (capitals aside) in GET /locations/,
+   or, if that does not list it, in the `locations` of GET /inventory/ (seen on the real account:
+   [{location_id: -1, location_name: "Pusat"}, {location_id: 0, location_name: "Transit"}]).
+   The answer is remembered. */
 export async function locationId(c) {
   const wanted = String(c.env.JUBELIO_LOCATION).trim();
   if (/^-?\d+$/.test(wanted)) return Number(wanted);
   const known = await getState(c.db, 'location');
   if (known && known.name === wanted && Number.isInteger(known.id)) return known.id;
-  const data = await ok(c, 'GET', `/locations/?${query({ page: 1, pageSize: 200, q: wanted })}`);
-  const found = (Array.isArray(data?.data) ? data.data : []).find((l) => String(l.location_name || '').trim().toLowerCase() === wanted.toLowerCase());
-  if (!found || !Number.isInteger(Number(found.location_id))) throw new JubelioError('location_unknown');
-  await setState(c.db, 'location', { name: wanted, id: Number(found.location_id) });
-  return Number(found.location_id);
+  const named = (list) => (Array.isArray(list) ? list : []).find((l) => l && sameText(l.location_name, wanted) && intId(l.location_id) !== null);
+  let found = null;
+  try {
+    found = named((await ok(c, 'GET', `/locations/?${query({ page: 1, pageSize: 200, q: wanted })}`))?.data);
+  } catch (e) { if (!answerError(e)) throw e; }
+  if (!found) found = named((await ok(c, 'GET', `/inventory/?${query({ page: 1, pageSize: 1 })}`))?.locations);
+  if (!found) throw new JubelioError('location_unknown');
+  const id = intId(found.location_id);
+  await setState(c.db, 'location', { name: wanted, id });
+  return id;
 }
 
-/* GET /inventory/items/by-sku/{sku}: the item behind a SKU, or null when Jubelio has none.
-   The answer is the item's whole group; the item is the entry of `product_skus` whose
-   `item_code` is the SKU. */
-export async function itemBySku(c, sku) {
-  const res = await call(c, 'GET', `/inventory/items/by-sku/${encodeURIComponent(sku)}`);
-  if (res.status === 404) return null;
-  if (res.status !== 200) throw failure(res);
-  const group = res.data || {};
-  const item = (Array.isArray(group.product_skus) ? group.product_skus : []).find((s) => String(s.item_code).trim().toLowerCase() === sku.toLowerCase());
-  if (!item || !Number.isInteger(Number(item.item_id))) return null;
+/* The entry for exactly this SKU in one item group as Jubelio answers it: in `product_skus`,
+   `variants`, or any other list of the group, the entry whose `item_code` is the SKU (capitals
+   aside) and that has an item id. Only an exact item code counts. */
+function itemIn(group, sku) {
+  if (!group || typeof group !== 'object') return null;
+  const lists = [group.product_skus, group.variants, ...Object.values(group)].filter(Array.isArray);
+  let hit = null;
+  for (const list of lists) {
+    hit = list.find((e) => e && typeof e === 'object' && sameText(e.item_code, sku) && intId(e.item_id) !== null);
+    if (hit) break;
+  }
+  if (!hit && sameText(group.item_code, sku) && intId(group.item_id) !== null) hit = group;
+  if (!hit) return null;
   return {
-    itemId: Number(item.item_id),
-    groupId: Number.isInteger(Number(group.item_group_id)) ? Number(group.item_group_id) : null,
-    unit: typeof group.sell_unit === 'string' && group.sell_unit ? group.sell_unit : 'Buah',
+    itemId: intId(hit.item_id),
+    groupId: intId(hit.item_group_id) ?? intId(group.item_group_id),
+    unit: typeof group.sell_unit === 'string' && group.sell_unit.trim() ? group.sell_unit.trim() : 'Buah',
   };
 }
 
-/* Staging diagnosis only (admin, read-only GETs): what Jubelio answers for one SKU on a few
-   item endpoints, so a mismatch between Jubelio's real answers and what itemBySku expects can be
-   seen. Answers status, top-level keys and the start of each body. */
+/* The item behind a SKU, or null when Jubelio has none.
+   1. GET /inventory/items/by-sku/{sku}: the item's whole group. The documentation shows its
+      variants in `product_skus`; the real account answers the group WITHOUT any variant list
+      (`variations` there is only the labels: [{label: "Warna", values: [...]}]).
+   2. So, when that does not name the item: GET /inventory/items/?q={sku}, whose groups carry
+      their variants in `variants` [{item_id, item_code, item_group_id, ...}] (the real answer).
+   404, or no entry with exactly this item code: Jubelio does not have the SKU. */
+export async function itemBySku(c, sku) {
+  const res = await call(c, 'GET', `/inventory/items/by-sku/${encodeURIComponent(sku)}`);
+  let bySku = null;
+  if (res.status === 200) {
+    const found = itemIn(res.data, sku);
+    if (found) return found;
+    bySku = res.data && typeof res.data === 'object' ? res.data : null;
+  } else if (res.status !== 404) throw failure(res);
+  const data = await ok(c, 'GET', `/inventory/items/?${query({ page: 1, pageSize: 10, q: sku })}`);
+  for (const group of Array.isArray(data?.data) ? data.data : []) {
+    const found = itemIn(group, sku);
+    if (!found) continue;
+    // The list may not give the selling unit; by-sku's answer for the same group does.
+    const unit = bySku && typeof bySku.sell_unit === 'string' && bySku.sell_unit.trim() && intId(bySku.item_group_id) === found.groupId ? bySku.sell_unit.trim() : null;
+    return unit && !(typeof group.sell_unit === 'string' && group.sell_unit.trim()) ? { ...found, unit } : found;
+  }
+  return null;
+}
+
+/* Staging diagnosis only (admin, read-only): what Jubelio answers for one SKU on a few item
+   endpoints, so a mismatch between Jubelio's real answers and what the code expects can be
+   seen. Answers status, top-level keys and the start of each body; when the SKU resolves, also
+   the all-stocks answer for its item. */
 export async function probeSku(c, sku) {
   const s = encodeURIComponent(sku);
   const paths = [
@@ -304,34 +374,69 @@ export async function probeSku(c, sku) {
     `/inventory/?${query({ page: 1, pageSize: 5, q: sku })}`,
   ];
   const out = [];
+  const failed = (path, e) => ({ path, failed: e && (e.code || e.name || String(e)), status: e && e.status ? e.status : null, detail: e && (e.detail || e.message) ? String(e.detail || e.message).slice(0, 300) : null });
   // The login itself, answer shown without any token.
   const login = await send(c.env, 'POST', '/login', { email: c.env.JUBELIO_EMAIL, password: c.env.JUBELIO_PASSWORD });
   const shown = login.data && typeof login.data === 'object' ? Object.fromEntries(Object.entries(login.data).map(([k, v]) => [k, /token/i.test(k) ? '(hidden)' : v])) : login.data;
   out.push({ path: 'POST /login', status: login.status, answer: shown ? JSON.stringify(shown).slice(0, 800) : null });
   for (const path of paths) {
     let res;
-    try { res = await call(c, 'GET', path); } catch (e) { out.push({ path, failed: e && (e.code || e.name || String(e)), detail: e && e.message ? String(e.message).slice(0, 300) : null }); continue; }
+    try { res = await call(c, 'GET', path); } catch (e) { out.push(failed(path, e)); continue; }
     const body = res.data == null ? null : JSON.stringify(res.data);
     out.push({ path, status: res.status, keys: res.data && typeof res.data === 'object' && !Array.isArray(res.data) ? Object.keys(res.data).slice(0, 30) : null, body: body ? body.slice(0, 2500) : null });
+  }
+  let item = null;
+  try { item = await itemBySku(c, sku); } catch (e) { out.push(failed('itemBySku', e)); }
+  out.push({ path: 'itemBySku (what the sync uses)', resolved: item });
+  if (item) {
+    const path = 'POST /inventory/items/all-stocks/';
+    try {
+      const res = await call(c, 'POST', '/inventory/items/all-stocks/', { ids: [item.itemId] });
+      const body = res.data == null ? null : JSON.stringify(res.data);
+      out.push({ path, ids: [item.itemId], status: res.status, body: body ? body.slice(0, 1500) : null });
+    } catch (e) { out.push(failed(path, e)); }
   }
   return out;
 }
 
-/* POST /inventory/items/all-stocks/ {ids} (200 at most per call): for each item, the
-   `available` figure at one location. Jubelio shows three figures per location: on hand,
-   reserved by its orders, and available; only `available` is what may still be sold, and it
-   can be below zero when Jubelio itself is oversold. Answers Map(item id -> number); an item
-   Jubelio lists with no row for the location has 0 there; an item it does not list is absent. */
-export async function availableAt(c, itemIds, location) {
+// The `available` figure of one item's entry at a location: 0 with no row there; null when the
+// entry has no `location_stocks` list at all (an answer of another shape: not to be trusted).
+function availableIn(entry, location) {
+  if (!entry || !Array.isArray(entry.location_stocks)) return null;
+  const at = entry.location_stocks.find((l) => l && String(l.location_id) === String(location));
+  const n = at ? Number(at.available) : 0;
+  return Number.isFinite(n) ? Math.floor(n) : null;
+}
+
+/* For each item, the `available` figure at one location. Jubelio shows three figures per
+   location: on hand, reserved by its orders, and available; only `available` is what may still
+   be sold, and it can be below zero when Jubelio itself is oversold. `items`: [{item_id, sku}].
+   Answers Map(item id -> number); an item Jubelio lists with no row for the location has 0
+   there; an item it does not list is absent.
+     1. POST /inventory/items/all-stocks/ {ids} (200 at most per call): `data[]` with
+        `location_stocks` (the documented shape; to confirm on the real account with the probe).
+     2. Any item that answer does not give in that shape (or if it fails for a reason that is not
+        Jubelio as a whole), one by one: GET /inventory/?q={sku}, whose `data[]` entries carry
+        `item_id`, `item_code` and `location_stocks` (the shape seen on the real account); only
+        the entry with exactly this item code and item id counts. */
+export async function availableAt(c, items, location) {
   const out = new Map();
-  for (let i = 0; i < itemIds.length; i += 200) {
-    const data = await ok(c, 'POST', '/inventory/items/all-stocks/', { ids: itemIds.slice(i, i + 200) });
-    if (!data || !Array.isArray(data.data)) throw new JubelioError('bad_answer', 200);
-    for (const item of data.data) {
-      const at = (Array.isArray(item.location_stocks) ? item.location_stocks : []).find((l) => String(l.location_id) === String(location));
-      const n = at ? Number(at.available) : 0;
-      if (Number.isFinite(n)) out.set(Number(item.item_id), Math.floor(n));
+  for (let i = 0; i < items.length; i += 200) {
+    const ids = items.slice(i, i + 200).map((r) => r.item_id);
+    let data = null;
+    try { data = await ok(c, 'POST', '/inventory/items/all-stocks/', { ids }); } catch (e) { if (!answerError(e)) throw e; }
+    for (const entry of Array.isArray(data?.data) ? data.data : []) {
+      const id = intId(entry && entry.item_id);
+      const n = availableIn(entry, location);
+      if (id !== null && n !== null && ids.includes(id)) out.set(id, n);
     }
+  }
+  for (const r of items) {
+    if (out.has(r.item_id)) continue;
+    const data = await ok(c, 'GET', `/inventory/?${query({ page: 1, pageSize: 10, q: r.sku })}`);
+    const entry = (Array.isArray(data?.data) ? data.data : []).find((e) => e && intId(e.item_id) === r.item_id && sameText(e.item_code, r.sku));
+    const n = availableIn(entry, location);
+    if (n !== null) out.set(r.item_id, n);
   }
   return out;
 }
