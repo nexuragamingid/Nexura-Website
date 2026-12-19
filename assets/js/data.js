@@ -834,6 +834,15 @@ window.NEXURA = {
     title: 'Kompilasi streamer pakai Nexura',
   },
 
+  // Clip video per streamer, keyed by the name on the clip card (the bold name, exactly).
+  // A card whose name is listed plays its file in a pop-up on the page; any other card keeps
+  // opening Instagram. Files live in assets/video/, 720p MP4, under 25 MB each.
+  clipVideos: {
+    'Jeje Adriel': 'clip-jeje.mp4',
+    'Kabuki': 'clip-kabuki.mp4',
+    'Alviro': 'clip-alviro.mp4',
+  },
+
   /*
    * Angka di section "Apa Kata Pembeli".
    * Diambil dari halaman Ulasan toko Nexura Gear (Tokopedia & TikTok Shop by Tokopedia),

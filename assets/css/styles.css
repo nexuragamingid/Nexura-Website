@@ -2751,6 +2751,17 @@ body.is-overlay-open .marquee__row { animation-play-state: paused; }
 }
 .review-zoom::backdrop { background: rgba(12, 3, 16, .8); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .review-zoom img { display: block; width: 100%; height: auto; }
+/* Streamer clip pop-up: a portrait 9:16 video as tall as the screen allows. */
+.clip-player {
+  width: min(calc(92 * var(--vw)), calc(86 * var(--vh) * 9 / 16), 480px); max-width: none; max-height: none;
+  padding: 0; border: 0; border-radius: var(--r-md); background: #000; overflow: hidden;
+}
+.clip-player::backdrop { background: rgba(12, 3, 16, .85); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.clip-player video { display: block; width: 100%; aspect-ratio: 9 / 16; background: #000; }
+.clip-player__close {
+  position: absolute; top: 8px; right: 8px; z-index: 1; display: grid; place-items: center;
+  width: 36px; height: 36px; border-radius: 50%; background: rgba(12, 3, 16, .75); color: #fff;
+}
 .review-zoom__close {
   position: absolute; top: 8px; right: 8px; display: grid; place-items: center;
   width: 36px; height: 36px; border-radius: 50%; background: rgba(12, 3, 16, .75); color: #fff;
@@ -4821,24 +4832,24 @@ a.cmp__media:hover { --cut-line: #584066; }
    dimmed backdrop fades with it. Closing plays the same in reverse, which needs display and
    overlay kept alive for the length of the transition (allow-discrete); browsers without that
    just close at once. The search panel drops from above instead, as it hangs off the top. */
-.search-dialog, .co-dialog, .review-zoom {
+.search-dialog, .co-dialog, .review-zoom, .clip-player {
   --pop-y: 12px; --pop-scale: .97;
   opacity: 0; translate: 0 var(--pop-y); scale: var(--pop-scale);
   transition: opacity 220ms var(--ease), translate 260ms var(--ease), scale 260ms var(--ease),
               overlay 260ms allow-discrete, display 260ms allow-discrete;
 }
 .search-dialog { --pop-y: -12px; --pop-scale: 1; }
-:is(.search-dialog, .co-dialog, .review-zoom)[open] { opacity: 1; translate: 0 0; scale: 1; }
+:is(.search-dialog, .co-dialog, .review-zoom, .clip-player)[open] { opacity: 1; translate: 0 0; scale: 1; }
 @starting-style {
-  :is(.search-dialog, .co-dialog, .review-zoom)[open] { opacity: 0; translate: 0 var(--pop-y); scale: var(--pop-scale); }
+  :is(.search-dialog, .co-dialog, .review-zoom, .clip-player)[open] { opacity: 0; translate: 0 var(--pop-y); scale: var(--pop-scale); }
 }
-:is(.search-dialog, .co-dialog, .review-zoom)::backdrop {
+:is(.search-dialog, .co-dialog, .review-zoom, .clip-player)::backdrop {
   opacity: 0;
   transition: opacity 220ms var(--ease), overlay 260ms allow-discrete, display 260ms allow-discrete;
 }
-:is(.search-dialog, .co-dialog, .review-zoom)[open]::backdrop { opacity: 1; }
+:is(.search-dialog, .co-dialog, .review-zoom, .clip-player)[open]::backdrop { opacity: 1; }
 @starting-style {
-  :is(.search-dialog, .co-dialog, .review-zoom)[open]::backdrop { opacity: 0; }
+  :is(.search-dialog, .co-dialog, .review-zoom, .clip-player)[open]::backdrop { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .search-dialog, .co-dialog, .review-zoom { --pop-y: 0px; --pop-scale: 1; }
@@ -4884,3 +4895,4 @@ a.cmp__media:hover { --cut-line: #584066; }
 /* .co-gone-note: the same box, under the list of items, for lines that have sold out. */
 .co-trouble, .co-gone-note { margin: 16px 0; padding: 10px 12px; border: 1px solid rgba(255, 107, 107, .5); border-radius: 10px; color: #ffb3b3; font-size: .875rem; line-height: 1.4; }
 .co-order .co-gone-note { margin: 0; } /* the card's own gap spaces it */
+.video.is-playable { cursor: pointer; }
