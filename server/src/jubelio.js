@@ -304,6 +304,10 @@ export async function probeSku(c, sku) {
     `/inventory/?${query({ page: 1, pageSize: 5, q: sku })}`,
   ];
   const out = [];
+  // The login itself, answer shown without any token.
+  const login = await send(c.env, 'POST', '/login', { email: c.env.JUBELIO_EMAIL, password: c.env.JUBELIO_PASSWORD });
+  const shown = login.data && typeof login.data === 'object' ? Object.fromEntries(Object.entries(login.data).map(([k, v]) => [k, /token/i.test(k) ? '(hidden)' : v])) : login.data;
+  out.push({ path: 'POST /login', status: login.status, answer: shown ? JSON.stringify(shown).slice(0, 800) : null });
   for (const path of paths) {
     let res;
     try { res = await call(c, 'GET', path); } catch (e) { out.push({ path, failed: e && (e.code || e.name || String(e)), detail: e && e.message ? String(e.message).slice(0, 300) : null }); continue; }
