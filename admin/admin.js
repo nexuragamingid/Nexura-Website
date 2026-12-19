@@ -382,11 +382,129 @@
     catch (err) { if (err.status === 401 || err.status === 403) return start(); $('mail-state').textContent = err.message; }
   }
 
+  /* TikTok Shop: the shop's figures there, as the owner's server last wrote them (read-only).
+     A figure the data does not have is shown as a dash, never as zero. */
+  const TT_ERROR = {
+    unauthorized: 'Website ditolak waktu membaca data: token GitHub salah, kedaluwarsa, atau nggak punya izin baca. Cek DATA_REPO_TOKEN di Cloudflare.',
+    not_found: 'File datanya nggak ketemu. Cek nama repo dan branch di pengaturan.',
+    rate_limited: 'GitHub lagi membatasi permintaan. Nanti dicoba lagi otomatis.',
+    server_error: 'GitHub lagi bermasalah di sisi mereka. Nanti dicoba lagi otomatis.',
+    unreachable: 'GitHub lagi nggak bisa dihubungi. Nanti dicoba lagi otomatis.',
+    bad_answer: 'Isi file datanya nggak seperti biasanya. Kabari developer.',
+  };
+  const TT_REASON = { semua_varian_stok_0: 'semua varian stoknya 0', tidak_aktif_atau_tidak_ditemukan: 'nggak aktif atau nggak ketemu di TikTok' };
+  const n0 = (x) => (x == null ? '–' : Math.round(Number(x)).toLocaleString('id-ID'));
+  const n1 = (x) => (x == null ? '–' : Number(x).toLocaleString('id-ID', { maximumFractionDigits: 1 }));
+  const rp = (x) => (x == null ? '–' : rupiah(Math.round(Number(x))));
+  const rpShort = (x) => (x == null ? '–' : Math.abs(x) >= 1e6 ? 'Rp' + (x / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jt' : rp(x));
+  const dayName = (d, long) => new Date(d + 'T00:00:00+07:00').toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: long ? 'long' : 'short', day: 'numeric', month: 'short' });
+  // "12% di atas biasanya" against the average of the seven days before; nothing when either is missing.
+  const against = (now, usual) => {
+    if (now == null || !usual) return '';
+    const pct = Math.round((now - usual) / usual * 100);
+    return pct === 0 ? 'sama dengan biasanya' : Math.abs(pct) + '% di ' + (pct > 0 ? 'atas' : 'bawah') + ' biasanya';
+  };
+  const cell = (text, cls) => el('td', cls ? { class: cls } : {}, document.createTextNode(text));
+  const outLink = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer', text });
+  const creatorLink = (name) => (name ? outLink('https://www.tiktok.com/@' + name, '@' + name) : document.createTextNode('(kreator tidak diketahui)'));
+  function videoItem(v, rising) {
+    const head = v.title || 'Video ' + v.id;
+    const title = v.creator ? outLink('https://www.tiktok.com/@' + v.creator + '/video/' + v.id, head) : document.createTextNode(head);
+    const parts = [v.creator ? '@' + v.creator : 'kreator tidak diketahui'];
+    if (rising) parts.push(v.fresh ? 'video baru · omzet ' + rp(v.gmv) : 'naik ' + rp(v.rise) + ' (dari ' + rp(v.before) + ' ke ' + rp(v.gmv) + ')');
+    else parts.push('omzet ' + rp(v.gmv));
+    if (v.units != null) parts.push(n0(v.units) + ' unit');
+    if (v.views != null) parts.push(n0(v.views) + ' tayangan');
+    return el('li', {}, el('div', { class: 'who-name' }, el('b', {}, title), el('small', { text: parts.join(' · ') })));
+  }
+  function renderTiktok(t) {
+    $('tt-error').textContent = '';
+    $('tt-body').hidden = !(t.on && t.data);
+    if (!t.on) { $('tt-state').textContent = 'Data TikTok Shop belum tersambung ke website. Angkanya masih dilihat di Seller Center seperti biasa.'; return; }
+    const problems = [];
+    if (t.failed) problems.push('Website gagal membaca data terakhir kali (' + when(t.failed.at) + '): ' + (TT_ERROR[t.failed.code] || 'Ada kendala di sistem website. Kabari developer.'));
+    if (t.server && !t.server.ok) problems.push('Server gagal menarik data dari TikTok' + (t.server.at ? ' (' + when(t.server.at) + ')' : '') + (t.server.note ? ': ' + t.server.note : '') + '. Angka di bawah adalah data baik terakhir.');
+    else if (t.server && t.server.late) problems.push('Server belum menulis data baru sejak ' + (t.server.at ? when(t.server.at) : 'lama') + '. Biasanya tiap 6 jam, jadi cek server.');
+    $('tt-error').textContent = problems.join(' ');
+    const d = t.data;
+    if (!d) { $('tt-state').textContent = 'Tersambung ke ' + t.repo + ', tapi belum ada data yang terbaca.'; return; }
+    $('tt-state').textContent = 'Penjualan TikTok Shop ' + dayName(d.date, true) + ', hari terakhir yang datanya sudah lengkap di TikTok.'
+      + (t.server && t.server.at ? ' Server terakhir menarik data: ' + when(t.server.at) + '.' : '')
+      + (t.readAt ? ' Website terakhir membaca: ' + when(t.readAt) + '.' : '');
+
+    $('tt-gmv').textContent = rpShort(d.total.gmv);
+    $('tt-gmv-sub').textContent = [d.total.gmv != null && d.total.gmv >= 1e6 ? rp(d.total.gmv) : '', against(d.total.gmv, d.avg7.gmv)].filter(Boolean).join(' · ');
+    $('tt-units').textContent = n0(d.total.units);
+    $('tt-units-sub').textContent = against(d.total.units, d.avg7.units);
+    $('tt-orders').textContent = n0(d.total.orders);
+    $('tt-out').textContent = String(d.soldOut.length);
+    $('tt-out').parentElement.classList.toggle('is-zero', !d.soldOut.length);
+
+    const warn = [];
+    if (d.soldOut.length) warn.push(['Habis total: ' + d.soldOut.map((x) => x.name).join(', '), d.soldOut.map((x) => x.name + ' (' + (TT_REASON[x.reason] || x.reason) + ')').join('; ')]);
+    if (d.low.length) warn.push(['Stok tipis: ' + d.low.map((x) => x.name + (x.daysLeft != null ? ' (±' + n1(x.daysLeft) + ' hari)' : '')).join(', '), 'Diperkirakan habis dalam kurang dari ' + n0(d.safeDays) + ' hari dengan laju jual sekarang.']);
+    if (d.partOut.length) warn.push(['Varian habis: ' + d.partOut.map((x) => x.name + ' (' + x.variants.join(', ') + ')').join('; '), 'Varian lain produk ini masih ada stoknya.']);
+    if (d.cheap && d.cheap.units) warn.push([n0(d.cheap.units) + ' unit terjual seharga ' + rp(d.cheap.limit) + ' ke bawah pada ' + dayName(d.cheap.date), 'Dari pesanan affiliate. Perkiraan rugi ' + rp(d.cheap.loss) + '.']);
+    for (const w of d.warnings) if (!/^(HABIS TOTAL|stok tipis|varian habis)/i.test(w)) warn.push([title(w), '']);
+    jbList('tt-warn', warn.map(([head, sub]) => jbRow(head, sub)), 'Nggak ada yang perlu diperhatikan.');
+
+    const a = d.affiliate;
+    $('tt-aff-wrap').hidden = !(a && a.creators.length);
+    if (!a) $('tt-aff-note').textContent = 'Belum ada di data. Penjualan per kreator muncul setelah skrip di server diperbarui.';
+    else {
+      $('tt-aff-note').textContent = 'Pesanan affiliate ' + dayName(a.date) + ': ' + rp(a.total.gmv) + ' dari ' + n0(a.total.orders) + ' pesanan lewat ' + n0(a.total.creators) + ' kreator. Komisi ' + rp(a.total.commission) + '.'
+        + (a.creators.length ? ' Urut dari omzet terbesar.' : ' Belum ada pesanan affiliate pada hari itu.') + (a.cut ? ' Daftar pesanannya terpotong, jadi angka ini bisa kurang.' : '');
+      $('tt-aff-rows').replaceChildren(...a.creators.map((c) => el('tr', {}, el('td', { class: 'name' }, creatorLink(c.name)), cell(rp(c.gmv), 'n'), cell(n0(c.units), 'n'), cell(n0(c.orders), 'n'), cell(rp(c.commission), 'n'), cell(n0(c.videos), 'n'))));
+    }
+
+    const v = d.videos;
+    const span = v ? dayName(v.from) + ' sampai ' + dayName(v.to) : '';
+    $('tt-rise').hidden = !(v && v.rising.length); $('tt-top').hidden = !(v && v.top.length);
+    if (!v) {
+      $('tt-rise-note').textContent = 'Belum ada di data. Video yang naik muncul setelah skrip di server diperbarui.';
+      $('tt-top-note').textContent = 'Belum ada di data.';
+    } else {
+      $('tt-rise-note').textContent = v.rising.length ? 'Omzet ' + span + ' dibanding 7 hari sebelumnya. Urut dari kenaikan terbesar.' : 'Nggak ada video yang omzetnya naik dibanding 7 hari sebelumnya.';
+      $('tt-top-note').textContent = v.top.length ? 'Omzet terbesar ' + span + '.' + (v.cut ? ' Daftar videonya terpotong, jadi bisa ada yang nggak ikut.' : '') : 'Belum ada video yang menghasilkan penjualan pada ' + span + '.';
+      $('tt-rise').replaceChildren(...v.rising.map((x) => videoItem(x, true)));
+      $('tt-top').replaceChildren(...v.top.map((x) => videoItem(x, false)));
+    }
+
+    $('tt-prod-note').textContent = 'Penjualan untuk tanggal di atas. "Biasanya" adalah rata-rata unit per hari selama 7 hari sebelumnya. Stok adalah keadaan waktu server terakhir menarik data.';
+    const products = d.products.slice().sort((x, y) => (y.gmv || 0) - (x.gmv || 0));
+    $('tt-prod-rows').replaceChildren(...products.map((p) => {
+      const tipis = p.daysLeft != null && d.safeDays != null && p.daysLeft < d.safeDays;
+      const badge = p.stock === 0 ? el('span', { class: 'badge out', text: 'Habis' }) : tipis ? el('span', { class: 'badge low', text: 'Tipis' }) : null;
+      const name = el('td', { class: 'name' }, document.createTextNode(p.name + ' '), badge, p.status && p.status !== 'aktif' ? el('small', { text: TT_REASON[p.status] || p.status.replace(/_/g, ' ') }) : null);
+      return el('tr', {}, name, cell(n0(p.units), 'n'), cell(rp(p.gmv), 'n'), cell(n1(p.avg7), 'n'), cell(n0(p.stock), 'n'), cell(p.daysLeft == null ? '–' : '±' + n1(p.daysLeft) + ' hari', 'n'));
+    }));
+
+    $('tt-days-note').textContent = t.days.length > 1 ? '' : 'Riwayat hari-hari sebelumnya terisi bertahap.';
+    $('tt-days').replaceChildren(...t.days.map((x) => el('tr', {}, el('td', { class: 'name', text: dayName(x.date) }), cell(rp(x.gmv), 'n'), cell(n0(x.units), 'n'), cell(n0(x.orders), 'n'))));
+  }
+  async function loadTiktok() {
+    $('tt-msg').textContent = '';
+    try { renderTiktok(await api('GET', '/admin/tiktok')); }
+    catch (err) { if (err.status === 401 || err.status === 403) return start(); $('tt-state').textContent = err.message; }
+  }
+  $('tt-refresh').addEventListener('click', async () => {
+    const btn = $('tt-refresh'); const msg = $('tt-msg');
+    btn.disabled = true;
+    msg.className = 'msg'; msg.textContent = 'Lagi dibaca…';
+    try {
+      const t = await api('POST', '/admin/tiktok/refresh', {});
+      renderTiktok(t);
+      msg.className = 'msg ' + (t.failed ? 'bad' : 'ok');
+      msg.textContent = t.failed ? 'Sudah dicoba, tapi gagal. Lihat keterangan di atas.' : 'Sudah dibaca ulang.';
+    } catch (err) { msg.className = 'msg bad'; msg.textContent = err.message; }
+    btn.disabled = false;
+  });
+
   /* Tabs, and the numbers at the top that lead into them */
-  const TABS = ['orders', 'stock', 'team', 'jubelio', 'mail'];
+  const TABS = ['orders', 'stock', 'team', 'jubelio', 'mail', 'tiktok'];
   function openTab(name) {
     for (const other of TABS) { $(other).hidden = other !== name; $('tab-' + other).setAttribute('aria-selected', String(other === name)); }
-    if (name === 'stock') loadStock(); else if (name === 'team') loadTeam(); else if (name === 'jubelio') loadJubelio(); else if (name === 'mail') loadMail(); else loadOrders();
+    if (name === 'stock') loadStock(); else if (name === 'team') loadTeam(); else if (name === 'jubelio') loadJubelio(); else if (name === 'mail') loadMail(); else if (name === 'tiktok') loadTiktok(); else loadOrders();
   }
   for (const name of TABS) $('tab-' + name).addEventListener('click', () => openTab(name));
   $('stats').addEventListener('click', (e) => {

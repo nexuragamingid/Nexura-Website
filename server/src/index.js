@@ -15,6 +15,10 @@
  * `mailer.configured` is false without the EMAIL binding on the real shop (or MAIL_OUTBOX on
  * staging), and then nothing is sent and the pages say a reset is not available yet. Mail is
  * sent behind the answer and a failed send never fails the request or job that asked for it.
+ *
+ * TikTok Shop figures (the admin page's TikTok tab; src/tiktok.js) are the same again:
+ * `tiktok.configured` is false without DATA_REPO_TOKEN, and then nothing is read from anywhere.
+ * The website never calls TikTok: it reads totals the owner's server has already written.
  */
 
 import { VERSION, SCHEMA, MIGRATIONS, SEED } from './generated.js';
@@ -22,6 +26,7 @@ import * as duitku from './duitku.js';
 import * as jubelio from './jubelio.js';
 import * as jubelioSync from './jubelio-sync.js';
 import * as mailer from './mail.js';
+import * as tiktok from './tiktok.js';
 
 const SESSION_COOKIE = 'nx_session';
 const GUEST_COOKIE = 'nx_guest';
@@ -1185,6 +1190,21 @@ async function adminJubelioProbe(ctx) {
   }
 }
 
+/* The admin page's TikTok tab: the shop's TikTok Shop figures, as last read from the data
+   repository. Looking again now is asked for with the button; otherwise the scheduled job does it. */
+async function adminTiktok(ctx) {
+  await requireAdmin(ctx);
+  return json(ctx, 200, await tiktok.view(ctx.env));
+}
+async function adminTiktokRefresh(ctx) {
+  const me = await requireAdmin(ctx);
+  if (!tiktok.configured(ctx.env)) throw new HttpError(409, 'tiktok_off');
+  await limit(ctx.db, `ttrefresh:${me.id}`, 6, MIN);
+  await record(ctx.db, `ttrefresh:${me.id}`);
+  await tiktok.refresh(ctx.env, { force: true });
+  return json(ctx, 200, await tiktok.view(ctx.env));
+}
+
 /* Jubelio's webhooks (`update-qty`, `update-salesorder`), both sent to this one address.
    Believed only when signed with our webhook secret (jubelio.verifyWebhook); anything else is
    refused and counted against the sender, like a forged payment report. A signed message is
@@ -1261,6 +1281,8 @@ const routes = [
   ['GET', /^\/api\/admin\/jubelio$/, adminJubelio],
   ['POST', /^\/api\/admin\/jubelio\/retry$/, adminJubelioRetry],
   ['GET', /^\/api\/admin\/jubelio\/probe$/, adminJubelioProbe],
+  ['GET', /^\/api\/admin\/tiktok$/, adminTiktok],
+  ['POST', /^\/api\/admin\/tiktok\/refresh$/, adminTiktokRefresh],
   ['POST', /^\/api\/jubelio\/webhook$/, jubelioWebhook],
 ];
 
@@ -1312,5 +1334,7 @@ export default {
     // Last, so that nothing above waits for Jubelio: paid orders are delivered to it, the
     // stock of mapped items follows it, and delivered orders are asked about.
     if (jubelio.configured(env)) await jubelioRound(env);
+    // TikTok Shop figures for the admin page: a look at the data repository, at most every half hour.
+    if (tiktok.configured(env)) { try { await tiktok.refresh(env); } catch (e) { console.error(`tiktok data: ${e && e.name ? e.name : 'error'}`); } }
   },
 };

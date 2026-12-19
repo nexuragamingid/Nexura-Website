@@ -114,6 +114,29 @@ JUBELIO_LOCATION=\"Pusat\""
   start_mock_duitku
 }
 
+# TikTok Shop figures for the admin page (src/tiktok.js), against a stand-in data repository
+# (test/mock-datarepo.mjs) with a made-up token. It has its own port, so it disturbs nothing else.
+tiktok_checks() { # $1: the screenshot folder, when the page is checked too
+  local DATA_PORT=${DATA_PORT:-8798}; local DATA="http://localhost:$DATA_PORT"; local DTOKEN="token-tes-bukan-asli"
+  node test/mock-datarepo.mjs $DATA_PORT "$DTOKEN" tes/data-tes >> out/mock-datarepo.log 2>&1 &
+  DATA_PID=$!
+  trap 'kill $DATA_PID 2>/dev/null || true; kill $MOCK_PID 2>/dev/null || true; stop_server' EXIT
+  # First with no token: the tab is off and nothing may reach the stand-in.
+  start_server "DATA_REPO=\"tes/data-tes\"
+DATA_REPO_BASE_URL=\"$DATA\""
+  npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
+  node test/tiktok.test.mjs off "$BASE" "$DATA"
+  if [ -n "${1:-}" ]; then node test/tiktok-pages.mjs off "$BASE" "$DATA" "$1"; fi
+  start_server "DATA_REPO_TOKEN=\"$DTOKEN\"
+DATA_REPO=\"tes/data-tes\"
+DATA_REPO_BASE_URL=\"$DATA\""
+  npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
+  node test/tiktok.test.mjs on "$BASE" "$DATA"
+  if [ -n "${1:-}" ]; then node test/tiktok-pages.mjs on "$BASE" "$DATA" "$1"; fi
+  kill $DATA_PID 2>/dev/null || true
+  trap 'kill $MOCK_PID 2>/dev/null || true; stop_server' EXIT
+}
+
 if [ "${1:-}" = "pages" ]; then
   # Practice payments on, as on a developer's computer, so the flow can be paid through.
   start_server 'DEMO_PAYMENTS="yes"'
@@ -138,11 +161,13 @@ if [ "${1:-}" = "pages" ]; then
 $MAIL_VARS"
   npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
   node test/mail-pages.mjs "$BASE" "$2"
+  tiktok_checks "$2"
   jubelio_checks "$2"
   # Last: every page once more under the content policy (Jubelio off again, as on the live shop today).
   start_server "$GATEWAY_VARS"
   npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
   node test/csp-pages.mjs "$BASE"
 else
+  tiktok_checks
   jubelio_checks
 fi

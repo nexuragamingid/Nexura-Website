@@ -213,6 +213,16 @@ CREATE TABLE IF NOT EXISTS jubelio_state (
   value  TEXT NOT NULL
 );
 
+-- TikTok Shop figures for the admin page (src/tiktok.js): a tidied copy of the small files of
+-- totals that the owner's server commits to the data repository. Never read by a shop page.
+-- Keys: 'state' (when it was last read, and how that went), 'status' (the server's own word
+-- on its last run), 'latest' (the newest day), 'day:YYYY-MM-DD' (that day's totals). JSON values.
+CREATE TABLE IF NOT EXISTS tiktok_data (
+  key    TEXT PRIMARY KEY,
+  value  TEXT NOT NULL,
+  at     INTEGER NOT NULL
+);
+
 -- Email (src/mail.js). One row per message, under the event it belongs to ("order_paid:NXR-...",
 -- "reset:<id>"): the event key is claimed before anything is sent, so one event never sends
 -- twice. No message bodies here: what was sent, to whom, and how it went.

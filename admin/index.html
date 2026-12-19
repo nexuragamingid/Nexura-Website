@@ -154,6 +154,20 @@
   .save { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--bar); border-top: 1px solid var(--line); }
   .save .msg { margin: 0; flex: 1 1 200px; }
 
+  /* TikTok tab: the same cards and tables, read-only. Wide tables scroll inside their own box. */
+  .tt-stats .stat { cursor: default; }
+  .tt-stats .stat:hover { background: var(--card); }
+  .tt-stats .stat small { display: block; margin-top: 2px; font-size: 12px; color: var(--mute); }
+  .tt-wrap { overflow-x: auto; }
+  .tt-wrap table { min-width: 560px; }
+  .tt-wrap th.n, .tt-wrap td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tt-wrap td.name { min-width: 168px; font-weight: 700; color: var(--text); overflow-wrap: break-word; }
+  .tt-wrap td.name a { white-space: nowrap; }
+  .tt-wrap td small { display: block; font-weight: 400; color: var(--mute); font-size: 12px; }
+  .team a, .tt-wrap a { color: var(--label); }
+  #tiktok .field { margin-bottom: 24px; }
+  #tiktok h2 { margin-bottom: 8px; font-size: 22px; }
+
   @media (max-width: 599px) {
     th.prod, td.prod, th.state { display: none; }
     td.state { display: none; }
@@ -206,6 +220,7 @@
       <button role="tab" id="tab-team" aria-selected="false" aria-controls="team">Tim</button>
       <button role="tab" id="tab-jubelio" aria-selected="false" aria-controls="jubelio">Jubelio</button>
       <button role="tab" id="tab-mail" aria-selected="false" aria-controls="mail">Email</button>
+      <button role="tab" id="tab-tiktok" aria-selected="false" aria-controls="tiktok">TikTok</button>
     </div>
 
     <div id="orders" role="tabpanel" aria-labelledby="tab-orders">
@@ -303,9 +318,70 @@
         <p class="note" id="jb-webhook"></p>
       </div>
     </div>
+    <div id="tiktok" role="tabpanel" aria-labelledby="tab-tiktok" hidden>
+      <p class="note" id="tt-state">Memuat…</p>
+      <p class="msg bad" id="tt-error" role="status"></p>
+      <div id="tt-body" hidden>
+        <div class="tools">
+          <button class="btn btn--quiet" id="tt-refresh">Baca ulang sekarang</button>
+          <span class="msg" id="tt-msg" role="status"></span>
+        </div>
+        <div class="stats tt-stats" aria-label="Ringkasan TikTok Shop">
+          <div class="stat"><b id="tt-gmv">–</b><span>Omzet</span><small id="tt-gmv-sub"></small></div>
+          <div class="stat"><b id="tt-units">–</b><span>Unit terjual</span><small id="tt-units-sub"></small></div>
+          <div class="stat"><b id="tt-orders">–</b><span>Pesanan</span></div>
+          <div class="stat stat--warn"><b id="tt-out">–</b><span>Produk habis total</span></div>
+        </div>
+        <div class="field">
+          <h2>Perlu diperhatikan</h2>
+          <p class="note" id="tt-warn-note"></p>
+          <ul class="team" id="tt-warn"></ul>
+        </div>
+        <div class="field">
+          <h2>Penjualan affiliate</h2>
+          <p class="note" id="tt-aff-note"></p>
+          <div class="stock-wrap tt-wrap" id="tt-aff-wrap" hidden>
+            <table>
+              <thead><tr><th>Kreator</th><th class="n">Omzet</th><th class="n">Unit</th><th class="n">Pesanan</th><th class="n">Komisi</th><th class="n">Video</th></tr></thead>
+              <tbody id="tt-aff-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="field">
+          <h2>Video yang naik</h2>
+          <p class="note" id="tt-rise-note"></p>
+          <ul class="team" id="tt-rise"></ul>
+        </div>
+        <div class="field">
+          <h2>Video teratas</h2>
+          <p class="note" id="tt-top-note"></p>
+          <ul class="team" id="tt-top"></ul>
+        </div>
+        <div class="field">
+          <h2>Produk</h2>
+          <p class="note" id="tt-prod-note"></p>
+          <div class="stock-wrap tt-wrap">
+            <table>
+              <thead><tr><th>Produk</th><th class="n">Unit</th><th class="n">Omzet</th><th class="n">Biasanya per hari</th><th class="n">Stok</th><th class="n">Cukup untuk</th></tr></thead>
+              <tbody id="tt-prod-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="field">
+          <h2>Hari-hari terakhir</h2>
+          <p class="note" id="tt-days-note"></p>
+          <div class="stock-wrap tt-wrap">
+            <table>
+              <thead><tr><th>Tanggal</th><th class="n">Omzet</th><th class="n">Unit</th><th class="n">Pesanan</th></tr></thead>
+              <tbody id="tt-days"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
   </section>
 </main>
 
-<script src="admin.js?v=20261219180000"></script>
+<script src="admin.js?v=20261219210000"></script>
 </body>
 </html>
