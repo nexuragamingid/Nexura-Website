@@ -293,6 +293,25 @@ export async function itemBySku(c, sku) {
   };
 }
 
+/* Staging diagnosis only (admin, read-only GETs): what Jubelio answers for one SKU on a few
+   item endpoints, so a mismatch between Jubelio's real answers and what itemBySku expects can be
+   seen. Answers status, top-level keys and the start of each body. */
+export async function probeSku(c, sku) {
+  const s = encodeURIComponent(sku);
+  const paths = [
+    `/inventory/items/by-sku/${s}`,
+    `/inventory/items/?${query({ page: 1, pageSize: 5, q: sku })}`,
+    `/inventory/?${query({ page: 1, pageSize: 5, q: sku })}`,
+  ];
+  const out = [];
+  for (const path of paths) {
+    const res = await call(c, 'GET', path);
+    const body = res.data == null ? null : JSON.stringify(res.data);
+    out.push({ path, status: res.status, keys: res.data && typeof res.data === 'object' && !Array.isArray(res.data) ? Object.keys(res.data).slice(0, 30) : null, body: body ? body.slice(0, 2500) : null });
+  }
+  return out;
+}
+
 /* POST /inventory/items/all-stocks/ {ids} (200 at most per call): for each item, the
    `available` figure at one location. Jubelio shows three figures per location: on hand,
    reserved by its orders, and available; only `available` is what may still be sold, and it

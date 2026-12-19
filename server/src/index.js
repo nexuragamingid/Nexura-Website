@@ -1171,6 +1171,16 @@ async function adminJubelioRetry(ctx) {
   return json(ctx, 200, await jubelioSync.status(ctx.env));
 }
 
+// Staging only: Jubelio's raw answers for one SKU (?sku=), to diagnose SKU matching.
+async function adminJubelioProbe(ctx) {
+  await requireAdmin(ctx);
+  if (ctx.env.ENVIRONMENT === 'production') throw new HttpError(404, 'not_found');
+  if (!jubelio.configured(ctx.env)) throw new HttpError(409, 'jubelio_off');
+  const sku = String(ctx.url.searchParams.get('sku') || '').trim().slice(0, 64);
+  if (!sku) throw new HttpError(400, 'sku_required');
+  return json(ctx, 200, { sku, answers: await jubelio.probeSku(jubelio.client(ctx.env), sku) });
+}
+
 /* Jubelio's webhooks (`update-qty`, `update-salesorder`), both sent to this one address.
    Believed only when signed with our webhook secret (jubelio.verifyWebhook); anything else is
    refused and counted against the sender, like a forged payment report. A signed message is
@@ -1246,6 +1256,7 @@ const routes = [
   ['POST', /^\/api\/payments\/duitku\/callback$/, duitkuCallback],
   ['GET', /^\/api\/admin\/jubelio$/, adminJubelio],
   ['POST', /^\/api\/admin\/jubelio\/retry$/, adminJubelioRetry],
+  ['GET', /^\/api\/admin\/jubelio\/probe$/, adminJubelioProbe],
   ['POST', /^\/api\/jubelio\/webhook$/, jubelioWebhook],
 ];
 
