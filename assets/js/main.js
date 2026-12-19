@@ -3332,6 +3332,18 @@
       a.setAttribute('aria-label', `Putar clip ${name}`);
       a.addEventListener('click', (e) => { e.preventDefault(); openPlayer(file, name); });
     });
+    // The big box above the clips, while it has no YouTube video: its streamer's clip, if any.
+    const bigBox = $('[data-video]');
+    const bigName = bigBox && !(video && video.youtubeId) && $('.clip__name', bigBox)?.textContent.trim();
+    if (bigName && clipVideos[bigName]) {
+      bigBox.classList.add('is-playable');
+      bigBox.setAttribute('role', 'button');
+      bigBox.tabIndex = 0;
+      bigBox.setAttribute('aria-label', `Putar clip ${bigName}`);
+      const play = () => openPlayer(clipVideos[bigName], bigName);
+      bigBox.addEventListener('click', play);
+      bigBox.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); } });
+    }
   }
 
   /* ------------------------------------------------------------------
