@@ -43,6 +43,13 @@ DUITKU_ENV = "sandbox"  # staging pays through Duitku's sandbox, never the live 
 JUBELIO_LOCATION = "Pusat"
 # Careful on staging: with them set, practice orders paid here become real Jubelio sales orders.
 
+# TikTok Shop figures for the admin page's TikTok tab (src/tiktok.js) are OFF until the secret
+# DATA_REPO_TOKEN is added in the Cloudflare dashboard: a GitHub fine-grained token that may only
+# READ the contents of the data repository below (Repository access: only that repository;
+# Permissions: Contents = Read-only). The website never calls TikTok: it reads the totals the
+# owner's server commits there. Without the token the tab says it is not connected.
+DATA_REPO = "nexuragamingid/nexura-data"
+
 # Email: staging never sends real mail. With MAIL_OUTBOX = "yes" every email the shop would send
 # (order news, password reset, change of email) is written to the outbox instead, which the
 # admin page shows under the Email tab, so testers can open the links without anyone being
@@ -79,6 +86,9 @@ DUITKU_ENV = "production"   # the live gateway. No DEMO_PAYMENTS here: nothing i
 # a deploy replaces plain variables typed in the dashboard. Optional JUBELIO_STOCK_BUFFER
 # (default 2): add it here too if the owner wants another number.
 JUBELIO_LOCATION = "Pusat"   # owner's choice, 18 Dec 2026: one stock with the marketplaces
+# TikTok Shop figures for the admin page: the same as staging. The secret DATA_REPO_TOKEN (a
+# read-only GitHub token for this one repository) is set on THIS Worker in the dashboard.
+DATA_REPO = "nexuragamingid/nexura-data"
 # Links in emails point here (the scheduled job has no request to take the address from).
 SITE_URL = "https://nexuragear.com"
 # Who gets the "new paid order" email: plain addresses, comma-separated, typed here in this
