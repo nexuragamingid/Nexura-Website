@@ -31,6 +31,26 @@ DUITKU_ENV = "sandbox"  # staging pays through Duitku's sandbox, never the live 
 # The Duitku merchant code and API key are secrets, set in the Cloudflare dashboard
 # (DUITKU_MERCHANT_CODE, DUITKU_API_KEY). Without them the QR on the payment page is a placeholder.
 
+# Jubelio (stock, sales orders, shipping status) is OFF here and stays off until its four
+# settings are added in the Cloudflare dashboard: secrets JUBELIO_EMAIL, JUBELIO_PASSWORD and
+# JUBELIO_WEBHOOK_SECRET, and the plain variable JUBELIO_LOCATION = "Pusat" (Jubelio's main
+# location: the website sells the same stock as Shopee, Tokopedia and TikTok Shop; there is no
+# separate web warehouse and no stock is moved). Optional: JUBELIO_STOCK_BUFFER, the units of
+# each item left to the marketplaces (default 2 when unset). Nothing in this file switches it
+# on. See docs/jubelio-notes.md.
+# The location is typed here because a deploy replaces plain variables typed in the dashboard;
+# Jubelio still stays off until the three secrets are set.
+JUBELIO_LOCATION = "Pusat"
+# Careful on staging: with them set, practice orders paid here become real Jubelio sales orders.
+
+# Email: staging never sends real mail. With MAIL_OUTBOX = "yes" every email the shop would send
+# (order news, password reset, change of email) is written to the outbox instead, which the
+# admin page shows under the Email tab, so testers can open the links without anyone being
+# emailed. Do not add a send_email binding here: a Worker that is not production ignores it.
+MAIL_OUTBOX = "yes"
+# The team's "new paid order" email, comma-separated (empty: none). Outbox only, on staging.
+ORDER_ALERT_TO = ""
+
 # The staging database in the Cloudflare account (the id is an address, not a secret).
 [[d1_databases]]
 binding = "DB"
@@ -54,6 +74,17 @@ DUITKU_ENV = "production"   # the live gateway. No DEMO_PAYMENTS here: nothing i
 # Secrets to set on this Worker in the Cloudflare dashboard before it takes an order:
 # DUITKU_MERCHANT_CODE and DUITKU_API_KEY of the LIVE Duitku project (not the sandbox one).
 # Until both are set the shop refuses to create orders.
+# Jubelio: the three secrets described above (JUBELIO_EMAIL, JUBELIO_PASSWORD,
+# JUBELIO_WEBHOOK_SECRET), set on THIS Worker in the dashboard. The location is typed here, because
+# a deploy replaces plain variables typed in the dashboard. Optional JUBELIO_STOCK_BUFFER
+# (default 2): add it here too if the owner wants another number.
+JUBELIO_LOCATION = "Pusat"   # owner's choice, 18 Dec 2026: one stock with the marketplaces
+# Links in emails point here (the scheduled job has no request to take the address from).
+SITE_URL = "https://nexuragear.com"
+# Who gets the "new paid order" email: plain addresses, comma-separated, typed here in this
+# file (empty: nobody), e.g. ORDER_ALERT_TO = "gudang@gmail.com, owner@gmail.com"
+# Owner's choice on 18 Dec 2026: the Nexura inbox for now.
+ORDER_ALERT_TO = "nexuragamingid@gmail.com"
 
 [[env.production.d1_databases]]
 binding = "DB"
@@ -62,3 +93,12 @@ database_id = "7fdf162d-8ee5-4b79-b7e3-4d35494f60da"
 
 [env.production.triggers]
 crons = ["*/5 * * * *"]
+
+# EMAIL (Cloudflare Email Service): the binding the Worker sends with (env.EMAIL.send), allowed
+# to send only as noreply@nexuragear.com. nexuragear.com is onboarded in the dashboard
+# (Compute > Email Service > Email Sending). The shop sends only from production: a staging
+# Worker never sends, binding or not (src/mail.js), so there is no binding above.
+# To switch sending off again: put a # in front of these three lines and deploy production.
+[[env.production.send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["noreply@nexuragear.com"]

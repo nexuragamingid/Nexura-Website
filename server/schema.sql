@@ -122,7 +122,18 @@ CREATE TABLE IF NOT EXISTS orders (
   expires_at    INTEGER NOT NULL,
   paid_at       INTEGER,
   shipped_at    INTEGER,
-  tracking_no   TEXT
+  tracking_no   TEXT,
+  -- Jubelio (all NULL / 0 for an order that has nothing to do with it):
+  jubelio_state       TEXT,                 -- 'queued': paid, to be delivered to Jubelio; 'sent': it is there; 'skipped': none of its items is a Jubelio item
+  jubelio_so_id       INTEGER,              -- Jubelio's salesorder_id
+  jubelio_sent_at     INTEGER,
+  jubelio_tries       INTEGER NOT NULL DEFAULT 0,
+  jubelio_next_at     INTEGER,              -- not before this time is the next delivery attempt made
+  jubelio_lock        INTEGER,              -- an attempt is running until this time
+  jubelio_error       TEXT,                 -- the last failed attempt, JSON {code, status, detail, at}
+  jubelio_contact_id  INTEGER,              -- the buyer as a Jubelio customer
+  jubelio_flag        TEXT,                 -- 'canceled' / 'missing' in Jubelio: for the admin to look at
+  jubelio_checked_at  INTEGER               -- when Jubelio was last asked whether it has shipped
 );
 CREATE INDEX IF NOT EXISTS orders_status ON orders(status, expires_at);
 CREATE INDEX IF NOT EXISTS orders_holder ON orders(holder, created_at);
@@ -181,3 +192,61 @@ CREATE TABLE IF NOT EXISTS rate_events (
   at      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS rate_bucket ON rate_events(bucket, at);
+
+-- Jubelio. The item behind each SKU of src/jubelio-skus.js, asked from Jubelio and remembered
+-- (item_id NULL: Jubelio does not know the SKU), with the last "available" figure read at the
+-- configured location (JUBELIO_LOCATION, "Pusat"), before the stock buffer is taken off.
+CREATE TABLE IF NOT EXISTS jubelio_items (
+  sku            TEXT PRIMARY KEY,
+  item_id        INTEGER,
+  item_group_id  INTEGER,
+  unit           TEXT,
+  note           TEXT,                      -- why the look-up failed, when it did
+  checked_at     INTEGER NOT NULL,
+  available      INTEGER,
+  synced_at      INTEGER
+);
+-- Jubelio: the login token in use (private: this table is never read by a page), the website
+-- location's id, when stock was last synced, the last webhook. JSON values.
+CREATE TABLE IF NOT EXISTS jubelio_state (
+  key    TEXT PRIMARY KEY,
+  value  TEXT NOT NULL
+);
+
+-- Email (src/mail.js). One row per message, under the event it belongs to ("order_paid:NXR-...",
+-- "reset:<id>"): the event key is claimed before anything is sent, so one event never sends
+-- twice. No message bodies here: what was sent, to whom, and how it went.
+CREATE TABLE IF NOT EXISTS mail_log (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  event     TEXT NOT NULL UNIQUE,
+  kind      TEXT NOT NULL,              -- order_placed, order_paid, order_shipped, team_alert, password_reset, email_confirm, email_changed
+  to_addr   TEXT NOT NULL,              -- comma-separated when more than one
+  order_id  TEXT,
+  status    TEXT NOT NULL,              -- 'sending', then 'sent', 'outbox' (not really sent) or 'failed'
+  error     TEXT,
+  at        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mail_log_at ON mail_log(at);
+-- Where mail goes instead of being sent, on staging and in the tests (MAIL_OUTBOX = "yes").
+-- Never written on the real shop. Cleared after a week by the scheduled job.
+CREATE TABLE IF NOT EXISTS mail_outbox (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  event    TEXT NOT NULL,
+  to_addr  TEXT NOT NULL,
+  subject  TEXT NOT NULL,
+  body     TEXT NOT NULL,
+  at       INTEGER NOT NULL
+);
+-- Single-use links sent by email: 'reset' (a new password) and 'email' (confirm a new sign-in
+-- address, held in new_email). Only a hash of the token is kept, so a copy of this table opens
+-- nothing. Valid until expires_at, and once (used_at).
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  token_hash  TEXT PRIMARY KEY,
+  kind        TEXT NOT NULL,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  new_email   TEXT,
+  created_at  INTEGER NOT NULL,
+  expires_at  INTEGER NOT NULL,
+  used_at     INTEGER
+);
+CREATE INDEX IF NOT EXISTS auth_tokens_user ON auth_tokens(user_id, kind);

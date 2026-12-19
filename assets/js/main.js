@@ -110,6 +110,12 @@
   const csLink = (text) => (store && store.whatsapp
     ? `https://wa.me/${store.whatsapp}?text=${encodeURIComponent(text)}`
     : `${SITE}hubungi-kami/`);
+  // A showcase banner whose file has not been added yet drops out instead of leaving a broken
+  // frame. Load errors do not bubble, so this listens in the capture phase; an inline onerror
+  // attribute would be refused by the page's Content-Security-Policy.
+  document.addEventListener('error', (e) => {
+    if (e.target instanceof HTMLImageElement && e.target.hasAttribute('data-drop-broken')) e.target.remove();
+  }, true);
   $$('[data-cs-link]').forEach((a) => {
     a.href = csLink(a.dataset.csLink || 'Halo Nexura, saya mau tanya.');
     if (!(store && store.whatsapp)) { a.removeAttribute('target'); a.removeAttribute('rel'); } // our own page: same tab
@@ -244,6 +250,10 @@
   let clockOffset = Number(storage.get(CLOCK_KEY)) || 0;
   const serverNow = () => Date.now() + clockOffset;
 
+  // Whether the server can send email (a reset link, a change of email). It says so with every
+  // answer to /api/me; until it has, and whenever it cannot be reached, the pages assume not.
+  let mailOn = false;
+
   // { ok, status, data }. status 0: the server could not be reached.
   async function api(method, path, body) {
     try {
@@ -288,6 +298,7 @@
       const before = account.current();
       const res = await api('GET', 'me');
       if (!res.ok) return false; // unreachable: keep what we have rather than signing anyone out
+      mailOn = res.data.mail === true;
       account.remember(res.data.user);
       const after = account.current(); // read back: where storage is blocked nothing changes, and nothing should reload
       return (before && before.email) !== (after && after.email);
@@ -317,9 +328,31 @@
       if (res.ok) account.remember({ ...storage.get(ME_KEY), pwChanged: res.data.pwChanged });
       return outcome(res, 'wrong');
     },
-    // TODO: changing the sign-in email needs a code sent to the new address, which needs the
-    // email service. Until then the server has no way to do it; the Ganti Email dialog on Akun
-    // says so and points to customer service.
+    // Lupa password: a link to the address, if it has an account (the answer is the same either
+    // way). 'ok', 'limited', 'off' (the server cannot send email) or 'offline'.
+    async forgot(email) {
+      const res = await api('POST', 'auth/forgot', { email: emailKey(email) });
+      return res.status === 503 && res.data.error === 'mail_unavailable' ? 'off' : outcome(res, 'offline');
+    },
+    // The link's new password. Signs this browser in. 'ok', 'invalid', 'limited' or 'offline'.
+    async resetPassword(token, password) {
+      const res = await api('POST', 'auth/reset', { token, password });
+      if (res.ok) account.start(res.data.user);
+      return outcome(res, res.data.error === 'invalid_link' ? 'invalid' : 'offline');
+    },
+    // Ganti Email: a confirmation link to the new address; nothing changes until it is opened.
+    // 'ok', 'wrong' (password), 'exists', 'same', 'limited', 'off' or 'offline'.
+    async changeEmail(email, password) {
+      const res = await api('POST', 'me/email', { email: emailKey(email), password });
+      if (res.status === 503 && res.data.error === 'mail_unavailable') return 'off';
+      return outcome(res, { wrong_password: 'wrong', email_exists: 'exists', same_email: 'same' }[res.data.error] || 'offline');
+    },
+    // The link from that email. 'ok' (with the new address), 'invalid', 'exists', 'limited' or 'offline'.
+    async confirmEmail(token) {
+      const res = await api('POST', 'auth/confirm-email', { token });
+      if (res.ok) await account.refresh();
+      return { result: outcome(res, res.data.error === 'email_exists' ? 'exists' : res.data.error === 'invalid_link' ? 'invalid' : 'offline'), email: res.data.email };
+    },
     // The saved profile, or null when the server refused or could not be reached. A photo is
     // kept in this browser only (TODO: upload it once there is file storage).
     async update(changes) {
@@ -337,7 +370,8 @@
   };
   // What the page was drawn with came from the copy; if the server says otherwise (signed out
   // elsewhere, session ended), draw again from the truth.
-  account.refresh().then((changed) => { if (changed) location.reload(); });
+  // (A page that offers email-based help waits for this answer before choosing what to show.)
+  const meChecked = account.refresh().then((changed) => { if (changed) location.reload(); });
   // The catalogue for the next page view (see the top of this file). Stock is the one part an
   // open page takes at once: a variant that sold out since the last visit must not look buyable.
   const stockListeners = [];
@@ -2942,7 +2976,7 @@
       // in the middle of the stack.
       p.showcase ? `
         <div class="showcase">${p.showcase.map((s) => `
-          <img src="${galleryImg(s.image)}" alt="${escapeHtml(s.alt)}" width="800" height="800" loading="lazy" decoding="async" onerror="this.remove()">`).join('')}
+          <img src="${galleryImg(s.image)}" alt="${escapeHtml(s.alt)}" width="800" height="800" loading="lazy" decoding="async" data-drop-broken>`).join('')}
         </div>` : '',
       ...(p.sections || []).map((sec) => `
         ${sec.text ? `<p class="prose">${escapeHtml(sec.text)}</p>` : ''}`),
@@ -3659,7 +3693,10 @@
   }
 
   // Already signed in: Masuk and Daftar have nothing to offer, so they step aside.
-  if ($('[data-auth-page]') && account.current()) location.replace(nextUrl(ACCOUNT_PAGE));
+  // Not when the page was opened from a link in one of our emails (a new password, a change of
+  // email): that link is for whoever has the mailbox, signed in here or not.
+  const emailLink = /^#(reset|email)=([0-9a-f]{64})$/.exec(location.hash);
+  if ($('[data-auth-page]') && account.current() && !emailLink) location.replace(nextUrl(ACCOUNT_PAGE));
 
   // Carries ?lanjut= across the "Daftar" / "Masuk" switch links, so it survives the detour.
   $$('[data-auth-switch]').forEach((a) => {
@@ -3680,13 +3717,51 @@
       'in-email': emailOk,
       'in-password': (v) => v.length > 0 || 'Isi passwordnya.',
     });
-    // Lupa password: no email is sent yet, so there is no reset from the site. The dialog says
-    // so and links to customer service (its link is filled by csLink, like every other).
-    // TODO: a real reset (a code by email) once the email service exists.
+    /* Lupa password. With email on: the address, then the same answer whether or not it has an
+       account (a link, valid 30 minutes, goes to it if it does). With email off, the dialog says
+       a reset cannot be done from the site and links to customer service (its link is filled by
+       csLink, like every other). */
     const reset = $('[data-reset-dialog]');
-    $('[data-forgot]', loginForm).addEventListener('click', () => {
+    const resetForm = $('[data-reset-form]', reset);
+    let resetSubmit = null;
+    let resetTrouble = null;
+    let validateReset = null;
+    const resetView = (view) => { $$('[data-reset-view]', reset).forEach((el) => { el.hidden = el.dataset.resetView !== view; }); };
+    // The email field and its button exist only once email is on (they wait in <template>s).
+    const addAsk = () => {
+      if (validateReset) return;
+      for (const tpl of $$('[data-reset-ask-tpl], [data-reset-submit-tpl]', reset)) tpl.replaceWith(tpl.content.cloneNode(true));
+      resetSubmit = $('[type="submit"]', resetForm);
+      resetTrouble = $('[data-reset-trouble]', reset);
+      validateReset = wireRules(resetForm, { 'reset-email': emailOk });
+    };
+    const openReset = async () => {
+      await meChecked;
+      if (!mailOn) { resetView('off'); lockScroll(true); reset.showModal(); return; }
+      addAsk();
+      resetForm.reset();
+      setFieldError($('#reset-email', resetForm), '');
+      resetTrouble.hidden = true;
+      $('#reset-email', resetForm).value = $('#in-email', loginForm).value.trim();
+      resetView('ask');
       lockScroll(true);
       reset.showModal();
+      $('#reset-email', resetForm).focus();
+    };
+    $('[data-forgot]', loginForm).addEventListener('click', openReset);
+    resetForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!validateReset) return;
+      resetTrouble.hidden = true;
+      if (!validateReset()) return;
+      const to = $('#reset-email', resetForm).value.trim();
+      busy(resetSubmit, true, 'Mengirim…');
+      const result = await account.forgot(to);
+      busy(resetSubmit, false);
+      if (result === 'off') { mailOn = false; resetView('off'); return; }
+      if (result !== 'ok') { resetTrouble.textContent = AUTH_TROUBLE[result] || AUTH_TROUBLE.offline; resetTrouble.hidden = false; return; }
+      $('[data-reset-sent-to]', reset).textContent = to;
+      resetView('sent');
     });
     reset.addEventListener('close', () => lockScroll(false));
     $$('[data-reset-close]', reset).forEach((b) => b.addEventListener('click', () => reset.close()));
@@ -3705,6 +3780,71 @@
       $('#in-password', loginForm).select();
       $('#in-password', loginForm).focus();
     });
+  }
+
+  /* A link from one of our emails, opened on Masuk: #reset=<token> asks for a new password;
+     #email=<token> confirms a change of email at once. The token is taken out of the address
+     bar straight away (it stays in this page only), and the server decides whether it is good. */
+  const linkDialog = $('[data-link-dialog]');
+  if (linkDialog && emailLink) {
+    const [, kind, token] = emailLink;
+    history.replaceState(null, '', location.pathname + location.search);
+    const linkForm = $('[data-link-form]', linkDialog);
+    const linkSubmit = $('[type="submit"]', linkForm);
+    const linkTrouble = $('[data-link-trouble]', linkDialog);
+    const HEADINGS = { pw: 'Password Baru', 'pw-done': 'Password Baru', 'mail-done': 'Ganti Email', bad: kind === 'reset' ? 'Password Baru' : 'Ganti Email' };
+    const linkView = (view) => {
+      $$('[data-link-view]', linkDialog).forEach((el) => { el.hidden = el.dataset.linkView !== view; });
+      $('[data-link-heading]', linkDialog).textContent = HEADINGS[view];
+    };
+    const bad = (text) => {
+      if (text) $('[data-link-bad-text]', linkDialog).textContent = text;
+      $('[data-link-again]', linkDialog).hidden = kind !== 'reset';
+      linkView('bad');
+    };
+    const validateLink = wireRules(linkForm, {
+      'link-pw': (v) => v.length >= 8 || 'Password minimal 8 karakter.',
+      'link-pw2': (v, input) => (v ? input.value === $('#link-pw', linkForm).value || 'Passwordnya belum sama.' : 'Ulangi password baru.'),
+    });
+    linkForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      linkTrouble.hidden = true;
+      if (kind !== 'reset' || !validateLink()) return;
+      busy(linkSubmit, true, 'Menyimpan…');
+      const result = await account.resetPassword(token, $('#link-pw', linkForm).value);
+      busy(linkSubmit, false);
+      if (result === 'ok') { linkView('pw-done'); return; }
+      if (result === 'invalid') { bad(); return; }
+      linkTrouble.textContent = AUTH_TROUBLE[result] || AUTH_TROUBLE.offline;
+      linkTrouble.hidden = false;
+    });
+    $$('[data-link-close]', linkDialog).forEach((b) => b.addEventListener('click', () => linkDialog.close()));
+    linkDialog.addEventListener('close', () => lockScroll(false));
+    linkDialog.addEventListener('click', (e) => { if (e.target === linkDialog) linkDialog.close(); });
+    // An old link: ask for a new one from the same place.
+    $('[data-link-again]', linkDialog).addEventListener('click', () => { linkDialog.close(); $('[data-forgot]').click(); });
+    (async () => {
+      // First the page's own check of who is signed in, so that it cannot see the email
+      // changing under it (and reload the page) while the link is being used.
+      await meChecked;
+      if (kind === 'reset') {
+        linkView('pw');
+      } else {
+        const { result, email } = await account.confirmEmail(token);
+        if (result === 'ok') {
+          $('[data-link-new-email]', linkDialog).textContent = email;
+          $('#in-email').value = email;
+          linkView('mail-done');
+        } else {
+          bad(result === 'exists' ? 'Email baru itu udah dipakai akun lain, jadi email akunmu nggak diganti.'
+            : result === 'invalid' ? 'Link-nya udah dipakai atau udah lewat 30 menit. Minta lagi dari halaman Akun, ya.'
+              : AUTH_TROUBLE[result] || AUTH_TROUBLE.offline);
+        }
+      }
+      lockScroll(true);
+      linkDialog.showModal();
+      if (kind === 'reset') $('#link-pw', linkForm).focus();
+    })();
   }
 
   const signupForm = $('[data-signup-form]');
@@ -4379,9 +4519,9 @@
       addrDialog.addEventListener('click', (e) => { if (e.target === addrDialog) addrDialog.close(); });
 
       /* Pengaturan › Keamanan: Ganti Password opens a dialog asking for the current password
-         and the new one twice. Lupa password swaps in the same plain answer Masuk gives: a
-         reset from the site is not available yet, with the way to customer service.
-         TODO: a real reset (a code by email) once the email service exists. */
+         and the new one twice. Lupa password swaps in a reset link to the account's email, or,
+         with email off, the same plain answer Masuk gives: a reset from the site is not
+         available yet, with the way to customer service. */
       const pwDialog = $('[data-acc-pw-dialog]', accPage);
       const pwForm = $('[data-acc-pw-form]', pwDialog);
       const pwDate = $('[data-acc-pw-date]', accPage);
@@ -4397,9 +4537,10 @@
         'acc-pw-new': (v) => v.length >= 8 || 'Password minimal 8 karakter.',
         'acc-pw-new2': (v, input) => (v ? input.value === pwNew.value || 'Passwordnya belum sama.' : 'Ulangi password baru.'),
       });
-      // 'change' (the three fields) or 'forgot' (not available from the site; ask customer service)
+      // 'change' (the three fields), 'forgot' (email off: ask customer service), 'reset' (email
+      // on: send a link to the account's email) or 'reset-sent'
       const pwView = (view) => {
-        $$('[data-acc-pw-view]', pwDialog).forEach((el) => { el.hidden = el.dataset.accPwView !== view; });
+        $$('[data-acc-pw-view]', pwDialog).forEach((el) => { el.hidden = !el.dataset.accPwView.split(' ').includes(view); });
         $('[data-acc-pw-heading]', pwDialog).textContent = view === 'change' ? 'Ganti Password' : 'Lupa Password';
       };
       $('[data-acc-pw-open]', accPage).addEventListener('click', () => {
@@ -4413,7 +4554,24 @@
       $$('[data-acc-pw-close]', pwDialog).forEach((b) => b.addEventListener('click', () => pwDialog.close()));
       // A press that starts and ends on the dimmed area outside the box closes it.
       pwDialog.addEventListener('click', (e) => { if (e.target === pwDialog) pwDialog.close(); });
-      $('[data-acc-pw-forgot]', pwDialog).addEventListener('click', () => { pwView('forgot'); $('[data-acc-pw-cs]', pwDialog).focus(); });
+      $('[data-acc-pw-forgot]', pwDialog).addEventListener('click', async () => {
+        await meChecked;
+        if (!mailOn) { pwView('forgot'); $('[data-acc-pw-cs]', pwDialog).focus(); return; }
+        $('[data-acc-pw-trouble]', pwDialog).hidden = true;
+        pwView('reset');
+        $('[data-acc-pw-send]', pwDialog).focus();
+      });
+      $('[data-acc-pw-send]', pwDialog).addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        const to = account.current().email;
+        busy(btn, true, 'Mengirim…');
+        const result = await account.forgot(to);
+        busy(btn, false);
+        if (result === 'off') { mailOn = false; pwView('forgot'); return; }
+        if (result !== 'ok') { const t = $('[data-acc-pw-trouble]', pwDialog); t.textContent = AUTH_TROUBLE[result] || AUTH_TROUBLE.offline; t.hidden = false; return; }
+        $('[data-acc-pw-sent-to]', pwDialog).textContent = to;
+        pwView('reset-sent');
+      });
       $('[data-acc-pw-back]', pwDialog).addEventListener('click', () => { pwView('change'); $('#acc-pw-current', pwForm).focus(); });
       pwForm.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -4433,22 +4591,51 @@
         setTimeout(() => { pwStatus.hidden = true; }, 4000);
       });
 
-      /* Pengaturan › Keamanan: Ganti Email. The sign-in email cannot be changed from the site
-         yet, and the dialog says so from its first line (it used to promise a code, then refuse
-         on Simpan): what to do instead, and the link to customer service.
-         TODO: once email can be sent, ask for the new address here, send it a code and switch
-         only after it is confirmed. */
+      /* Pengaturan › Keamanan: Ganti Email. With email on: the new address and the current
+         password; a confirmation link goes to the new address, and the account's email changes
+         only when it is opened (on Masuk, see the link dialog). With email off the dialog says
+         from its first line that it cannot be done from the site, and how to ask instead. */
       const mailDialog = $('[data-acc-mail-dialog]', accPage);
       const showMail = (email) => {
         $('[data-acc-mail-now]', accPage).textContent = email;
         $('#acc-email', form).value = email;
         $('[data-acc-email]', accPage).textContent = email;
-        $$('[data-acc-pw-email], [data-acc-mail-email]', accPage).forEach((el) => { el.textContent = email; });
+        $$('[data-acc-pw-email], [data-acc-mail-email], [data-acc-pw-reset-email]', accPage).forEach((el) => { el.textContent = email; });
       };
       showMail(me.email);
-      $('[data-acc-mail-open]', accPage).addEventListener('click', () => {
+      const mailForm = $('[data-acc-mail-form]', mailDialog);
+      const mailSubmit = $('[type="submit"]', mailForm);
+      const mailTrouble = $('[data-acc-mail-trouble]', mailDialog);
+      const mailView = (view) => { $$('[data-acc-mail-view]', mailDialog).forEach((el) => { el.hidden = el.dataset.accMailView !== view; }); };
+      const validateMail = wireRules(mailForm, {
+        'acc-mail-new': (v) => { const ok = emailOk(v); return ok !== true ? ok : emailKey(v) === emailKey(account.current().email) ? 'Itu email akunmu yang sekarang.' : true; },
+        'acc-mail-pw': (v) => v.length > 0 || 'Isi password kamu sekarang.',
+      });
+      $('[data-acc-mail-open]', accPage).addEventListener('click', async () => {
+        await meChecked;
+        mailForm.reset();
+        $$('.pdp-input', mailForm).forEach((input) => setFieldError(input, ''));
+        mailTrouble.hidden = true;
+        mailView(mailOn ? 'form' : 'off');
         lockScroll(true);
         mailDialog.showModal();
+        if (mailOn) $('#acc-mail-new', mailForm).focus();
+      });
+      mailForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        mailTrouble.hidden = true;
+        if (!validateMail()) return;
+        const to = $('#acc-mail-new', mailForm).value.trim();
+        busy(mailSubmit, true, 'Mengirim…');
+        const result = await account.changeEmail(to, $('#acc-mail-pw', mailForm).value);
+        busy(mailSubmit, false);
+        if (result === 'ok') { $('[data-acc-mail-sent-to]', mailDialog).textContent = emailKey(to); mailView('sent'); return; }
+        if (result === 'off') { mailOn = false; mailView('off'); return; }
+        if (result === 'wrong') { setFieldError($('#acc-mail-pw', mailForm), 'Passwordnya salah.'); $('#acc-mail-pw', mailForm).focus(); return; }
+        if (result === 'exists') { setFieldError($('#acc-mail-new', mailForm), 'Email ini udah dipakai akun lain.'); $('#acc-mail-new', mailForm).focus(); return; }
+        if (result === 'same') { setFieldError($('#acc-mail-new', mailForm), 'Itu email akunmu yang sekarang.'); return; }
+        mailTrouble.textContent = AUTH_TROUBLE[result] || AUTH_TROUBLE.offline;
+        mailTrouble.hidden = false;
       });
       mailDialog.addEventListener('close', () => lockScroll(false));
       $$('[data-acc-mail-close]', mailDialog).forEach((b) => b.addEventListener('click', () => mailDialog.close()));
