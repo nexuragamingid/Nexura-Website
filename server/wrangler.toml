@@ -38,6 +38,9 @@ DUITKU_ENV = "sandbox"  # staging pays through Duitku's sandbox, never the live 
 # separate web warehouse and no stock is moved). Optional: JUBELIO_STOCK_BUFFER, the units of
 # each item left to the marketplaces (default 2 when unset). Nothing in this file switches it
 # on. See docs/jubelio-notes.md.
+# The location is typed here because a deploy replaces plain variables typed in the dashboard;
+# Jubelio still stays off until the three secrets are set.
+JUBELIO_LOCATION = "Pusat"
 # Careful on staging: with them set, practice orders paid here become real Jubelio sales orders.
 
 # Email: staging never sends real mail. With MAIL_OUTBOX = "yes" every email the shop would send
