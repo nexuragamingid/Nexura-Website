@@ -4895,3 +4895,4 @@ a.cmp__media:hover { --cut-line: #584066; }
 /* .co-gone-note: the same box, under the list of items, for lines that have sold out. */
 .co-trouble, .co-gone-note { margin: 16px 0; padding: 10px 12px; border: 1px solid rgba(255, 107, 107, .5); border-radius: 10px; color: #ffb3b3; font-size: .875rem; line-height: 1.4; }
 .co-order .co-gone-note { margin: 0; } /* the card's own gap spaces it */
+.video.is-playable { cursor: pointer; }
