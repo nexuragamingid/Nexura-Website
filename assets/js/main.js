@@ -3297,6 +3297,44 @@
   }
 
   /* ------------------------------------------------------------------
+     Streamer clips: a card listed in NEXURA.clipVideos plays its MP4 in a pop-up. Nothing is
+     downloaded until the tap (the <video> gets its src then, and loses it on close).
+     ------------------------------------------------------------------ */
+  const clipVideos = window.NEXURA.clipVideos || {};
+  const clipsRail = $('#clips-rail');
+  if (clipsRail && Object.keys(clipVideos).length) {
+    let player = null;
+    const openPlayer = (file, name) => {
+      if (!player) {
+        player = document.createElement('dialog');
+        player.className = 'clip-player';
+        player.innerHTML = `<button class="clip-player__close" type="button" data-clip-close aria-label="Tutup">${icon('x')}</button>
+          <video controls playsinline preload="none"></video>`;
+        document.body.appendChild(player);
+        player.addEventListener('click', (e) => { if (e.target === player || e.target.closest('[data-clip-close]')) player.close(); });
+        player.addEventListener('close', () => {
+          const v = $('video', player);
+          v.pause(); v.removeAttribute('src'); v.removeAttribute('poster'); v.load();
+        });
+      }
+      const v = $('video', player);
+      player.setAttribute('aria-label', `Clip ${name}`);
+      v.poster = `assets/video/${file.replace(/\.mp4$/, '.jpg')}`;
+      v.src = `assets/video/${file}`;
+      player.showModal();
+      v.play().catch(() => { /* the controls are there if autoplay with sound is refused */ });
+    };
+    $$('.clip__link', clipsRail).forEach((a) => {
+      const name = $('.clip__name', a)?.textContent.trim();
+      const file = name && clipVideos[name];
+      if (!file) return;
+      a.removeAttribute('target');
+      a.setAttribute('aria-label', `Putar clip ${name}`);
+      a.addEventListener('click', (e) => { e.preventDefault(); openPlayer(file, name); });
+    });
+  }
+
+  /* ------------------------------------------------------------------
      Ulasan pembeli: the stat band and the two drifting rows
      ------------------------------------------------------------------ */
   {
