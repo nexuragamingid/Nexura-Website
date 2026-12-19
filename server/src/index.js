@@ -1178,7 +1178,11 @@ async function adminJubelioProbe(ctx) {
   if (!jubelio.configured(ctx.env)) throw new HttpError(409, 'jubelio_off');
   const sku = String(ctx.url.searchParams.get('sku') || '').trim().slice(0, 64);
   if (!sku) throw new HttpError(400, 'sku_required');
-  return json(ctx, 200, { sku, answers: await jubelio.probeSku(jubelio.client(ctx.env), sku) });
+  try {
+    return json(ctx, 200, { sku, answers: await jubelio.probeSku(jubelio.client(ctx.env), sku) });
+  } catch (e) {
+    return json(ctx, 200, { sku, failed: e && (e.code || e.name || String(e)), detail: e && e.message ? String(e.message).slice(0, 300) : null, stack: e && e.stack ? String(e.stack).split('\n').slice(0, 4).join(' | ') : null });
+  }
 }
 
 /* Jubelio's webhooks (`update-qty`, `update-salesorder`), both sent to this one address.

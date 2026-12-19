@@ -305,7 +305,8 @@ export async function probeSku(c, sku) {
   ];
   const out = [];
   for (const path of paths) {
-    const res = await call(c, 'GET', path);
+    let res;
+    try { res = await call(c, 'GET', path); } catch (e) { out.push({ path, failed: e && (e.code || e.name || String(e)), detail: e && e.message ? String(e.message).slice(0, 300) : null }); continue; }
     const body = res.data == null ? null : JSON.stringify(res.data);
     out.push({ path, status: res.status, keys: res.data && typeof res.data === 'object' && !Array.isArray(res.data) ? Object.keys(res.data).slice(0, 30) : null, body: body ? body.slice(0, 2500) : null });
   }
