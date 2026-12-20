@@ -36,6 +36,7 @@
       }
     }
     if (Array.isArray(c.couriers) && c.couriers.length) N.checkout.couriers = c.couriers;
+    N.checkout.liveShipping = c.liveShipping === true;
     if (c.insurance) N.checkout.insurance = c.insurance;
     if (c.qrisMinutes) N.checkout.qrisMinutes = c.qrisMinutes;
     if (Array.isArray(c.payments)) N.checkout.payments = N.checkout.payments.filter((m) => c.payments.includes(m.id));
@@ -381,6 +382,8 @@
     // ...and the payment methods the server takes, so checkout never lists one it would refuse.
     const pay = window.NEXURA.checkout;
     if (Array.isArray(res.data.payments)) pay.payments = pay.payments.filter((m) => res.data.payments.includes(m.id));
+    // Live courier rates (Jubelio Shipment): the checkout asks for them once it has an address.
+    pay.liveShipping = res.data.liveShipping === true;
     if (Array.isArray(res.data.products)) { applyStock(res.data); stockListeners.forEach((fn) => fn()); }
   });
 
@@ -404,7 +407,7 @@
         units: o.items.reduce((n, it) => n + it.qty, 0), gross: o.totals.goods, goods: o.totals.goods,
         ship: o.totals.shipping, ins: o.totals.insurance, promo: o.totals.discount, total: o.totals.total,
       },
-      courier: courier ? courier.label : o.courier,
+      courier: o.courierName || (courier ? courier.label : o.courier),
       courierDays: courier ? courier.days : null,
       user: account.current()?.email || null,
       address: { name: o.address.name, phone: o.address.phone, line: `${o.address.street}, ${o.address.city}, ${o.address.postal}` },
@@ -1780,12 +1783,15 @@
     const dialog = $('[data-co-dialog]', coPage);
     const addrForm = $('[data-co-address-form]', coPage);
 
-    const courierOf = (id) => cfg.couriers.find((c) => c.id === id);
+    // With live rates, the list is empty until the server has priced the address; the bill
+    // then shows this placeholder (Rp0, and Bayar Sekarang waits for a real service).
+    const NO_COURIER = { id: '', label: 'Menghitung ongkir...', price: 0, days: [2, 3], none: true };
+    const courierOf = (id) => cfg.couriers.find((c) => c.id === id) || cfg.couriers[0] || NO_COURIER;
     const promoOf = (code) => Object.keys(cfg.promos).find((k) => k.toUpperCase() === String(code).toUpperCase());
 
     // Choices survive a reload; an id that data.js no longer lists falls back to the default.
-    const prefs = { courier: cfg.couriers[0].id, insured: true, pay: cfg.payments[0].id, note: '', promo: '', ...storage.get(PREFS_KEY) };
-    if (!courierOf(prefs.courier)) prefs.courier = cfg.couriers[0].id;
+    const prefs = { courier: cfg.couriers[0] ? cfg.couriers[0].id : '', insured: true, pay: cfg.payments[0].id, note: '', promo: '', ...storage.get(PREFS_KEY) };
+    if (!cfg.couriers.some((c) => c.id === prefs.courier) && cfg.couriers[0]) prefs.courier = cfg.couriers[0].id;
     if (!cfg.payments.some((m) => m.id === prefs.pay)) prefs.pay = cfg.payments[0].id;
     prefs.promo = promoOf(prefs.promo) || '';
     const savePrefs = () => storage.set(PREFS_KEY, prefs);
@@ -1897,6 +1903,7 @@
         : 'Produk yang kamu pilih lagi habis, jadi belum bisa dibayar. Stok yang ditahan pesanan yang belum dibayar balik lagi dalam beberapa menit. Coba lagi sebentar, ya.';
       $('[data-co-submit]', coPage).disabled = !can;
       renderTotals();
+      if (typeof refreshRates === 'function') refreshRates();
     }
 
     /* Address */
@@ -1908,6 +1915,7 @@
       addrCard.classList.remove('is-invalid');
       $('[data-co-addr-name]', coPage).textContent = address.name;
       $('[data-co-addr-line]', coPage).textContent = `${address.street}, ${address.city}, ${address.postal}`;
+      if (typeof refreshRates === 'function') refreshRates();
     }
 
     const field = (name) => addrForm.elements[name];
@@ -2116,19 +2124,58 @@
     });
 
     /* Delivery */
-    courierSet.insertAdjacentHTML('beforeend', cfg.couriers.map((c) => `
+    function drawCouriers() {
+      $$('.co-option', courierSet).forEach((el) => el.remove());
+      courierSet.insertAdjacentHTML('beforeend', cfg.couriers.map((c) => `
       <label class="co-option">
         <span class="co-option__text">
           <span class="co-option__name">${escapeHtml(c.label)} (${rupiah(c.price)})</span>
           <span class="co-option__note">${etaOf(c)}</span>
         </span>
-        <input class="co-radio" type="radio" name="courier" value="${c.id}" ${c.id === prefs.courier ? 'checked' : ''}>
+        <input class="co-radio" type="radio" name="courier" value="${escapeHtml(c.id)}" ${c.id === prefs.courier ? 'checked' : ''}>
       </label>`).join(''));
+    }
+    drawCouriers();
 
+    // What the delivery row says while live rates are not in: being asked, or why not.
+    let liveNote = '';
     function renderCourier() {
       const c = courierOf(prefs.courier);
-      $('[data-co-ship-label]', coPage).textContent = `${c.label} (${rupiah(c.price)})`;
-      $('[data-co-ship-eta]', coPage).textContent = etaOf(c);
+      $('[data-co-ship-label]', coPage).textContent = c.none ? (liveNote || c.label) : `${c.label} (${rupiah(c.price)})`;
+      $('[data-co-ship-eta]', coPage).textContent = c.none ? (address ? '' : 'Isi alamat dulu buat lihat ongkirnya.') : etaOf(c);
+      shipToggle.disabled = !!c.none;
+    }
+
+    /* Live rates (Jubelio Shipment): the courier's own price from the warehouse to this postal
+       code for this cart's weight. Asked again only when the postal code, city or cart changes;
+       the server prices the order again itself, so nothing here can make shipping cheaper. */
+    let liveKey = '';
+    let liveSeq = 0;
+    async function refreshRates() {
+      if (!cfg.liveShipping) return;
+      const items = lines().map((it) => ({ id: it.id, ...(it.color ? { variant: it.color } : {}), qty: it.qty }));
+      const key = address && items.length ? JSON.stringify([address.postal, address.city, items]) : '';
+      if (key === liveKey) return;
+      liveKey = key;
+      const seq = ++liveSeq;
+      cfg.couriers = [];
+      liveNote = key ? 'Menghitung ongkir...' : 'Ongkir dihitung dari alamatmu';
+      drawCouriers(); renderCourier(); renderTotals();
+      if (!key) return;
+      const res = await api('POST', 'shipping/rates', { address: { postal: address.postal, city: address.city }, items });
+      if (seq !== liveSeq) return;
+      if (!res.ok) {
+        liveKey = ''; // asked again on the next change or the next press of Bayar Sekarang
+        liveNote = res.data.error === 'postal_unknown' ? 'Kode posnya belum dikenal kurir. Cek lagi alamatnya, ya.'
+          : res.status === 429 ? 'Terlalu sering. Coba lagi sebentar, ya.'
+          : 'Ongkir lagi belum bisa dihitung. Coba lagi sebentar, ya.';
+        renderCourier(); renderTotals();
+        return;
+      }
+      cfg.couriers = res.data.couriers;
+      if (!cfg.couriers.some((c) => c.id === prefs.courier)) { prefs.courier = cfg.couriers[0].id; savePrefs(); }
+      liveNote = '';
+      drawCouriers(); renderCourier(); renderTotals();
     }
     const setCouriersOpen = (open, focusToggle = false) => {
       courierSet.hidden = !open;
@@ -2287,6 +2334,11 @@
       // TODO: only QRIS has a payment page so far; the e-wallets stop here until the gateway
       // is connected (PRD 16).
       if (prefs.pay !== 'qris' || !lines().length) return;
+      if (cfg.liveShipping && courierOf(prefs.courier).none) {
+        coTrouble(liveNote && liveNote !== 'Menghitung ongkir...' ? liveNote : 'Tunggu ongkirnya selesai dihitung, ya.');
+        refreshRates();
+        return;
+      }
       // The order is made by the server, which prices it from its own catalogue and holds the
       // stock; what comes back (number, totals, deadline) is what the payment page shows.
       // TODO: the QR on the payment page is still a placeholder until the gateway is connected.
@@ -2313,12 +2365,16 @@
           res.data.error === 'out_of_stock' ? `${p ? p.short : 'Salah satu produk'}${c ? ` ${c.label}` : ''} stoknya nggak cukup. Kurangi jumlahnya atau hapus dari keranjang, ya.`
             : res.data.error === 'too_many_unpaid' ? 'Kamu masih punya beberapa pesanan yang belum dibayar. Bayar dulu atau tunggu kedaluwarsa, ya.'
             : res.status === 429 ? 'Terlalu banyak pesanan dari sini. Coba lagi nanti, ya.'
+            : res.data.error === 'shipping_changed' ? 'Ongkirnya baru berubah. Cek lagi pilihan kurirnya, lalu bayar lagi, ya.'
+            : res.data.error === 'postal_unknown' ? 'Kode posnya belum dikenal kurir. Cek lagi alamatnya, ya.'
+            : res.data.error === 'shipping_unavailable' || res.data.error === 'unknown_courier' ? 'Ongkir lagi belum bisa dihitung. Coba lagi sebentar, ya.'
             : res.data.error === 'payment_unavailable' ? 'Pembayaran lagi gangguan, pesananmu belum dibuat. Coba lagi sebentar, ya.'
             : res.data.error === 'invalid_field' && res.data.field === 'email' ? 'Emailnya belum benar. Cek lagi di alamat pengiriman, ya.'
             : res.data.error === 'invalid_field' && String(res.data.field).startsWith('address') ? 'Alamatnya belum lengkap. Cek lagi nama, nomor HP, dan kode posnya.'
             : res.data.error === 'invalid_field' ? 'Ada isian yang belum benar. Cek lagi keranjang dan tipe HP-nya.'
             : 'Pesanan belum bisa dibuat. Coba lagi sebentar, ya.',
         );
+        if (/^(shipping_changed|shipping_unavailable|unknown_courier)$/.test(res.data.error)) { liveKey = ''; refreshRates(); }
         return;
       }
       // Either a new order, or (pressing Bayar Sekarang again after stepping back from the
@@ -2334,6 +2390,8 @@
     cart.onChange(render);
     stockListeners.push(render); // a line may have sold out (or come back) since the last page view
     // The same answer names the payment methods the server takes (fewer than data.js lists, on a first visit).
+    // The same answer says whether shipping is priced live; if so, ask for this address now.
+    stockListeners.push(() => { refreshRates(); renderCourier(); });
     stockListeners.push(() => {
       if (!cfg.payments.some((m) => m.id === prefs.pay) && cfg.payments[0]) { prefs.pay = cfg.payments[0].id; savePrefs(); }
       renderPayments();
