@@ -5,7 +5,7 @@
  * The calls used here are the ones Jubelio's own WooCommerce plugin makes (wordpress.org plugin
  * "jubelio-shipment", includes/classes/class-jubelioshipment-api.php):
  *   POST /auth/webstore        { client_id, client_secret, store_name, store_domain } -> { token, expires_in? }
- *   GET  /region/?name="..."   area search (area_id, zipcode, names)
+ *   GET  /regions?name=...       area search (area_id, zipcode, province, city, district, area)
  *   GET  /courier-services/list, /services/categories
  *   POST /webstore/rates/all   { origin: {address, area_id, zipcode}, destination: {...}, weight,
  *                                package_detail: { weight (grams) }, service_category_id }
@@ -68,12 +68,11 @@ export async function probe(env, { from = 'Medang', to = 'Gambir', grams = 300 }
   const { token, expiresIn, keys } = await login(env);
   out.login = { ok: true, expires_in: expiresIn, answer_keys: keys };
 
+  // The plugin's own checkout searches areas at GET /regions?name=<text> (3+ characters); each
+  // hit carries name, area_id, province, city, district, area, zipcode.
   const search = async (name) => {
-    const a = await call('GET', `/region/?name=${encodeURIComponent(`"${name}"`)}`, { token });
-    const list = listOf(a.data);
-    if (list && list.length) return { status: a.status, list };
-    const b = await call('GET', `/region/?name=${encodeURIComponent(name)}`, { token });
-    return { status: b.status, list: listOf(b.data), raw: list ? undefined : clean(b.data) };
+    const a = await call('GET', `/regions?name=${encodeURIComponent(name)}`, { token });
+    return { status: a.status, list: listOf(a.data), raw: listOf(a.data) ? undefined : clean(a.data) };
   };
   const origin = await search(from);
   const dest = await search(to);
@@ -86,7 +85,8 @@ export async function probe(env, { from = 'Medang', to = 'Gambir', grams = 300 }
   const cats = await call('GET', '/services/categories', { token });
   out.categories = { status: cats.status, data: clean(cats.data) };
 
-  const o = origin.list && origin.list[0];
+  // The warehouse is in Medang, Pagedangan (Kab. Tangerang): prefer that hit when the name is shared.
+  const o = origin.list && (origin.list.find((x) => /pagedangan/i.test(JSON.stringify(x))) || origin.list[0]);
   const d = dest.list && dest.list[0];
   if (o && d) {
     const pick = (x) => ({ address: '', area_id: String(x.area_id ?? x.id ?? ''), zipcode: String(x.zipcode ?? x.zip_code ?? x.postal_code ?? '') });
