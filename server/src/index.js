@@ -1181,8 +1181,10 @@ async function adminJubelioRetry(ctx) {
 /* Staging only: what Jubelio Shipment answers (login, area search, couriers, one rate quote),
    with anything credential-like hidden. Reads only; nothing is booked. */
 async function adminShipmentProbe(ctx) {
-  await requireAdmin(ctx);
-  if (ctx.env.ENVIRONMENT === 'production') throw new HttpError(404, 'not_found');
+  // Admins only, on staging and on the real shop: it reads, books nothing, and hides credentials.
+  const me = await requireAdmin(ctx);
+  await limit(ctx.db, `shipprobe:${me.id}`, 6, 10 * MIN);
+  await record(ctx.db, `shipprobe:${me.id}`);
   if (!shipment.configured(ctx.env)) throw new HttpError(409, 'shipment_off');
   const q = (k, d) => String(ctx.url.searchParams.get(k) || d).trim().slice(0, 60);
   try {
