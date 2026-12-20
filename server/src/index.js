@@ -22,6 +22,7 @@ import * as duitku from './duitku.js';
 import * as jubelio from './jubelio.js';
 import * as jubelioSync from './jubelio-sync.js';
 import * as mailer from './mail.js';
+import * as shipment from './shipment.js';
 
 const SESSION_COOKIE = 'nx_session';
 const GUEST_COOKIE = 'nx_guest';
@@ -1172,6 +1173,20 @@ async function adminJubelioRetry(ctx) {
 }
 
 // Staging only: Jubelio's raw answers for one SKU (?sku=), to diagnose SKU matching.
+/* Staging only: what Jubelio Shipment answers (login, area search, couriers, one rate quote),
+   with anything credential-like hidden. Reads only; nothing is booked. */
+async function adminShipmentProbe(ctx) {
+  await requireAdmin(ctx);
+  if (ctx.env.ENVIRONMENT === 'production') throw new HttpError(404, 'not_found');
+  if (!shipment.configured(ctx.env)) throw new HttpError(409, 'shipment_off');
+  const q = (k, d) => String(ctx.url.searchParams.get(k) || d).trim().slice(0, 60);
+  try {
+    return json(ctx, 200, await shipment.probe(ctx.env, { from: q('from', 'Medang'), to: q('to', 'Gambir') }));
+  } catch (e) {
+    return json(ctx, 200, { failed: e && (e.code || e.name || 'error'), detail: e && e.detail ? e.detail : null });
+  }
+}
+
 async function adminJubelioProbe(ctx) {
   await requireAdmin(ctx);
   if (ctx.env.ENVIRONMENT === 'production') throw new HttpError(404, 'not_found');
@@ -1261,6 +1276,7 @@ const routes = [
   ['GET', /^\/api\/admin\/jubelio$/, adminJubelio],
   ['POST', /^\/api\/admin\/jubelio\/retry$/, adminJubelioRetry],
   ['GET', /^\/api\/admin\/jubelio\/probe$/, adminJubelioProbe],
+  ['GET', /^\/api\/admin\/shipment\/probe$/, adminShipmentProbe],
   ['POST', /^\/api\/jubelio\/webhook$/, jubelioWebhook],
 ];
 

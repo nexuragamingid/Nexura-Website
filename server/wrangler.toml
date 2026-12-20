@@ -41,6 +41,9 @@ DUITKU_ENV = "sandbox"  # staging pays through Duitku's sandbox, never the live 
 # The location is typed here because a deploy replaces plain variables typed in the dashboard;
 # Jubelio still stays off until the three secrets are set.
 JUBELIO_LOCATION = "Pusat"
+# Jubelio Shipment (real courier rates, air waybills): the Client ID is not a secret and is typed
+# here; the secret JUBELIO_SHIPMENT_CLIENT_SECRET is set on each Worker in the dashboard.
+JUBELIO_SHIPMENT_CLIENT_ID = "gctFnjE2FxNp1bGEwEmRvb"
 # Careful on staging: with them set, practice orders paid here become real Jubelio sales orders.
 
 # Email: staging never sends real mail. With MAIL_OUTBOX = "yes" every email the shop would send
@@ -79,6 +82,9 @@ DUITKU_ENV = "production"   # the live gateway. No DEMO_PAYMENTS here: nothing i
 # a deploy replaces plain variables typed in the dashboard. Optional JUBELIO_STOCK_BUFFER
 # (default 2): add it here too if the owner wants another number.
 JUBELIO_LOCATION = "Pusat"   # owner's choice, 18 Dec 2026: one stock with the marketplaces
+# Jubelio Shipment (real courier rates, air waybills): the Client ID is not a secret and is typed
+# here; the secret JUBELIO_SHIPMENT_CLIENT_SECRET is set on each Worker in the dashboard.
+JUBELIO_SHIPMENT_CLIENT_ID = "gctFnjE2FxNp1bGEwEmRvb"
 # Links in emails point here (the scheduled job has no request to take the address from).
 SITE_URL = "https://nexuragear.com"
 # Who gets the "new paid order" email: plain addresses, comma-separated, typed here in this
