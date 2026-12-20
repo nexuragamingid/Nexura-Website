@@ -589,6 +589,7 @@ async function catalog(ctx) {
     payments: shop.cfg.payments,
     qrisMinutes: shop.cfg.qrisMinutes,
     gateway: duitku.configured(ctx.env),
+    ...(shipment.configured(ctx.env) ? { liveShipping: true } : {}),
     ...(demoPayments(ctx) ? { demoPayments: true } : {}),
   });
 }
@@ -638,8 +639,61 @@ function priceOrder(shop, body, env = {}) {
   };
 }
 
+/* ------------------------------ live shipping (Jubelio Shipment) ------------------------------ */
+
+/* With Jubelio Shipment connected, the buyer pays what the courier charges for their address:
+   the page asks /api/shipping/rates, and an order or a quote with such a service ('js-<id>') is
+   priced again here from Jubelio, never from the browser. The fixed couriers of the catalogue
+   are then refused, so nothing ships below cost. Without it, the fixed couriers stay. */
+function gramsFor(shop, items) {
+  if (!Array.isArray(items)) return 0;
+  return items.slice(0, MAX_LINES).reduce((g, it) => {
+    const p = it && shop.products.find((x) => x.id === it.id);
+    const n = it && Number.isInteger(it.qty) && it.qty > 0 && it.qty <= MAX_QTY ? it.qty : 0;
+    return g + (p ? shipment.gramsOf(p.category) * n : 0);
+  }, 0);
+}
+async function liveRates(env, shop, addr, items) {
+  const grams = gramsFor(shop, items);
+  if (grams <= 0) throw bad('invalid_field', { field: 'items' });
+  try {
+    return await shipment.rates(env, { postal: addr.postal, city: addr.city, grams });
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    const code = e && e.code ? String(e.code) : 'error';
+    if (code === 'area_not_found') throw new HttpError(422, 'postal_unknown');
+    console.error(`shipping rates: ${code}`);
+    throw new HttpError(503, 'shipping_unavailable');
+  }
+}
+// Puts the live service the buyer picked among the shop's couriers, at Jubelio's price now.
+async function withLiveCourier(ctx, shop, body) {
+  if (!shipment.configured(ctx.env)) return shop;
+  if (!/^js-\d{1,9}$/.test(String(body.courier || ''))) throw bad('unknown_courier');
+  const addr = address(body.address);
+  const live = await liveRates(ctx.env, shop, addr, body.items);
+  const c = live.couriers.find((x) => x.id === body.courier);
+  if (!c) throw new HttpError(409, 'shipping_changed');
+  shop.couriers = [...shop.couriers, { id: c.id, label: c.label, price: c.price, days_min: c.days[0], days_max: c.days[1] }];
+  return shop;
+}
+async function shippingRates(ctx) {
+  if (!shipment.configured(ctx.env)) throw new HttpError(409, 'shipping_fixed');
+  await limit(ctx.db, `ship:${ctx.ip}`, 40, 10 * MIN);
+  await record(ctx.db, `ship:${ctx.ip}`);
+  const body = await readBody(ctx.request);
+  const a = body && body.address;
+  const postal = str(a && a.postal);
+  if (!/^\d{5}$/.test(postal)) throw bad('invalid_field', { field: 'postal' });
+  const city = text((a && a.city) || '', 'address.city', 0, 80);
+  const shop = await loadShop(ctx.db);
+  const live = await liveRates(ctx.env, shop, { postal, city }, body.items);
+  return json(ctx, 200, live);
+}
+
 async function quote(ctx) {
-  const priced = priceOrder(await loadShop(ctx.db), await readBody(ctx.request), ctx.env);
+  const body = await readBody(ctx.request);
+  const priced = priceOrder(await withLiveCourier(ctx, await loadShop(ctx.db), body), body, ctx.env);
   return json(ctx, 200, { totals: priced.totals, items: priced.lines.map((l) => ({ id: l.product_id, variant: l.variant_id, qty: l.qty, price: l.unit_price })) });
 }
 
@@ -689,7 +743,7 @@ async function createOrder(ctx) {
   try { sentTo = address(body.address); } catch { /* refused further down, after the items, as before */ }
   const same = known && sentTo ? await sameUnpaidOrder(ctx.db, known, body, sentTo, note, now) : null;
   if (same) return json(ctx, 200, { order: await readOrder(ctx.db, same, known), existing: true, now: Date.now() });
-  const shop = await loadShop(ctx.db);
+  const shop = await withLiveCourier(ctx, await loadShop(ctx.db), body);
   const priced = priceOrder(shop, body, ctx.env);
   const addr = address(body.address);
   const user = await currentUser(ctx);
@@ -726,10 +780,10 @@ async function createOrder(ctx) {
     // (each line takes its units from every row of its pool: see poolRows)
     ...priced.lines.flatMap((l) => poolRows(ctx.env, l).map(([p, v]) => ctx.db.prepare('UPDATE stock SET qty = qty - ? WHERE product_id = ? AND variant_id = ?').bind(l.qty, p, v))),
     ctx.db.prepare(
-      `INSERT INTO orders (id, holder, status, goods, shipping, insurance, discount, total, courier_id, pay_method, promo_code, note,
+      `INSERT INTO orders (id, holder, status, goods, shipping, insurance, discount, total, courier_id, courier_name, pay_method, promo_code, note,
                            buyer_email, addr_name, addr_phone, addr_street, addr_city, addr_postal, created_at, expires_at, gateway_ref, qr_string)
-       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, holder, t.goods, t.shipping, t.insurance, t.discount, t.total, priced.courier.id, body.pay, priced.promo ? priced.promo.code : null, note,
+       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, holder, t.goods, t.shipping, t.insurance, t.discount, t.total, priced.courier.id, priced.courier.label, body.pay, priced.promo ? priced.promo.code : null, note,
       mail, addr.name, addr.phone, addr.street, addr.city, addr.postal, now, now + shop.cfg.qrisMinutes * MIN, pay ? pay.reference : null, pay ? pay.qr : null),
     ...priced.lines.map((l, i) => ctx.db.prepare(
       'INSERT INTO order_items (order_id, line, product_id, variant_id, name, variant, phone_model, qty, unit_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -757,7 +811,7 @@ async function orderView(db, order) {
     id: order.id, status, created: order.created_at, expires: order.expires_at, paid: order.paid_at,
     shipped: order.shipped_at, tracking: order.tracking_no,
     ...(status === 'pending' && order.qr_string ? { qr: order.qr_string } : {}),
-    pay: order.pay_method, courier: order.courier_id, note: order.note, promo: order.promo_code,
+    pay: order.pay_method, courier: order.courier_id, ...(order.courier_name ? { courierName: order.courier_name } : {}), note: order.note, promo: order.promo_code,
     totals: { goods: order.goods, shipping: order.shipping, insurance: order.insurance, discount: order.discount, total: order.total },
     address: { name: order.addr_name, phone: order.addr_phone, street: order.addr_street, city: order.addr_city, postal: order.addr_postal },
     items: results.map((l) => ({ id: l.product_id, variant: l.variant_id, name: l.name, variantLabel: l.variant, phoneModel: l.phone_model, qty: l.qty, price: l.unit_price })),
@@ -1260,6 +1314,7 @@ const routes = [
   ['PUT', /^\/api\/me\/addresses$/, putAddresses],
   ['GET', /^\/api\/catalog$/, catalog],
   ['POST', /^\/api\/orders\/quote$/, quote],
+  ['POST', /^\/api\/shipping\/rates$/, shippingRates],
   ['POST', /^\/api\/orders$/, createOrder],
   ['GET', /^\/api\/orders$/, listOrders],
   ['GET', /^\/api\/orders\/([^/]+)$/, getOrder],
