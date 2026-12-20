@@ -198,7 +198,7 @@ export async function stockChanged(c, body) {
    + insurance_cost + add_fee - add_disc, which is the site's own total. */
 function salesOrder(order, lines, items, location, contactId) {
   const models = lines.filter((l) => l.phone_model).map((l) => `${short(l.name)}${l.variant ? ` ${l.variant}` : ''}: ${l.phone_model}`);
-  const note = [`Pesanan website ${order.id}`, `Kurir pilihan pembeli: ${order.courier_id}`, order.note && `Catatan pembeli: ${order.note}`, models.length && `Tipe HP: ${models.join('; ')}`]
+  const note = [`Pesanan website ${order.id}`, `Kurir pilihan pembeli: ${order.courier_name || order.courier_id}`, order.note && `Catatan pembeli: ${order.note}`, models.length && `Tipe HP: ${models.join('; ')}`]
     .filter(Boolean).join(' | ').slice(0, NOTE_MAX);
   return {
     salesorder_id: 0,

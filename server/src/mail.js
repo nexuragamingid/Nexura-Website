@@ -96,7 +96,7 @@ const itemLines = (items) => items.map((l) => `- ${l.qty}x ${String(l.name).spli
 /* An order as the emails need it, with where to write to: the account's current email for an
    account's order, or the one a guest gave at checkout. */
 export async function orderFacts(db, id) {
-  const order = await db.prepare('SELECT o.*, u.email AS account_email, c.label AS courier_label FROM orders o LEFT JOIN users u ON o.holder = \'u:\' || u.id LEFT JOIN couriers c ON c.id = o.courier_id WHERE o.id = ?').bind(id).first();
+  const order = await db.prepare('SELECT o.*, u.email AS account_email, COALESCE(o.courier_name, c.label) AS courier_label FROM orders o LEFT JOIN users u ON o.holder = \'u:\' || u.id LEFT JOIN couriers c ON c.id = o.courier_id WHERE o.id = ?').bind(id).first();
   if (!order) return null;
   const { results } = await db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY line').bind(id).all();
   return { order, items: results, to: order.account_email || order.buyer_email || '' };
