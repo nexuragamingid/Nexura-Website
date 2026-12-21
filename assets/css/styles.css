@@ -1226,6 +1226,11 @@ body.is-overlay-open .shooting-stars span { animation-play-state: paused; }
 .cat-cards { display: flex; gap: var(--s-2); min-width: 0; margin-bottom: var(--s-5); }
 .cat-cards > .cat-card { flex: 1 1 0; min-width: 0; }
 @media (min-width: 600px) { .cat-cards { gap: var(--s-3); } }
+/* Phones: four cards would be too small in one row, so two by two. */
+@media (max-width: 599px) {
+  .cat-cards { flex-wrap: wrap; }
+  .cat-cards > .cat-card { flex: 1 1 calc(50% - var(--s-2)); }
+}
 .cat-card {
   --cut-line: var(--line-strong);
   position: relative; display: block; aspect-ratio: 5 / 2; overflow: hidden;
@@ -1257,6 +1262,9 @@ body.is-overlay-open .shooting-stars span { animation-play-state: paused; }
 .cat-card[data-cat="fan-cooler"] { --free: 64%; }
 .cat-card[data-cat="sarung-jempol"] { --free: 59%; }
 .cat-card[data-cat="hydrogel"] { --free: 52%; }
+/* two Sweat Guard pouches, tilted a touch, bled off the right edge */
+.cat-card[data-cat="sweat-guard"] { --free: 50%; }
+.cat-card[data-cat="sweat-guard"] .cat-card__product { height: 90%; right: 2%; top: 5%; }
 .cat-card__label {
   position: relative; z-index: 2; display: flex; align-items: center; justify-content: center; height: 100%;
   width: var(--free); padding-inline: 4%;
