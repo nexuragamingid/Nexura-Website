@@ -95,7 +95,7 @@ for (const [name, patch] of [
   r = await ani('POST', '/api/orders', { ...cartOk, ...patch });
   check(`refused: ${name}`, r.status === 400, `${r.status} ${JSON.stringify(r.data)}`);
 }
-r = await ani('POST', '/api/orders', { ...cartOk, items: [{ id: 'frostbyte', variant: 'ungu', qty: 1 }] });
+r = await ani('POST', '/api/orders', { ...cartOk, items: [{ id: 'iceglow', variant: 'ungu', qty: 99 }] });
 check('refused: out of stock', r.status === 409 && r.data.error === 'out_of_stock');
 
 console.log('Nobody reads someone else\'s data');

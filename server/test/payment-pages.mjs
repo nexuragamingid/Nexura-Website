@@ -55,7 +55,7 @@ await page.evaluateOnNewDocument(() => {
   window.Date = Fast;
 });
 await go(page, '/');
-await buy(page, [line('frostspire', 'hitam')]);
+await buy(page, [line('iceglow', 'hitam')]);
 const clockNow = async () => page.evaluate(() => ({
   clock: document.querySelector('[data-pay-clock]').textContent, over: document.querySelector('[data-pay-timer]').classList.contains('is-over'),
   expired: document.querySelector('[data-pay-sheet]').classList.contains('is-expired'), renew: !document.querySelector('[data-pay-renew]').hidden,
@@ -75,14 +75,14 @@ console.log('Paid while the payment page was closed');
 const ctx = await browser.createBrowserContext();
 page = await newPage(ctx);
 await go(page, '/');
-let id = await buy(page, [line('frostspire', 'silver')]);
+let id = await buy(page, [line('iceglow', 'pink')]);
 await page.goto('about:blank');
 await payElsewhere(ctx, id);
 await page.goto(`${BASE}/pembayaran/`, { waitUntil: 'networkidle0' });
 await page.waitForFunction(() => location.pathname.includes('/berhasil/') && document.querySelector('[data-paid-id]')?.textContent.trim(), { timeout: 3000 }).catch(() => {});
 check('opening the payment page again takes the order\'s state from the server: straight on to Pembayaran Berhasil', page.url().includes('/berhasil/') && (await text(page, '[data-paid-id]')) === id, page.url());
 
-id = await buy(page, [line('yinyang', null)]);
+id = await buy(page, [line('reflex', 'hijau')]);
 await page.goto('about:blank');
 await payElsewhere(ctx, id);
 await go(page, '/pembayaran/berhasil/');
@@ -105,7 +105,7 @@ check('...so checkout no longer offers what was bought', offered.length === 1 &&
 const paidCopy = await stored(page, 'nexura-order-v1');
 
 console.log('Bayar Sekarang from Pesanan Saya, with an older paid order still in this browser');
-const unpaid = await buy(page, [line('vortex-bundle', null)]);
+const unpaid = await buy(page, [line('vortex', 'bundle')]);
 await page.evaluate((o) => localStorage.setItem('nexura-order-v1', JSON.stringify(o)), paidCopy);
 const visited = [];
 page.on('framenavigated', (f) => { if (f === page.mainFrame()) visited.push(f.url()); });

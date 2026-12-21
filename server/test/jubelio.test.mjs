@@ -564,7 +564,7 @@ await wait(800);
 await tick();
 st = await jb();
 check('on, the location, and when stock was last synced', st.on === true && st.location === 'Website' && st.sync.ok === true && Date.now() - st.sync.at < 15000, JSON.stringify(st.sync));
-check('site products with no SKU are listed', st.unmapped.some((u) => u.product === 'reflex' && u.variant === 'merah') && st.unmapped.some((u) => u.product === 'yinyang') && !st.unmapped.some((u) => u.product === 'vortex'), String(st.unmapped.length));
+check('site products with no SKU are listed', st.unmapped.some((u) => u.product === 'reflex' && u.variant === 'merah') && !st.unmapped.some((u) => u.product === 'vortex' && u.variant !== 'bundle'), String(st.unmapped.length));
 const unknown = st.unknownSkus.find((u) => u.sku === 'T-NOT-IN-JUBELIO');
 check('SKUs Jubelio does not know are listed, with the site rows that use them', st.unknownSkus.length === 1 && unknown.checked === true && unknown.rows[0].product === 'iceglow' && unknown.rows[0].variant === 'pink', JSON.stringify(st.unknownSkus));
 check('orders waiting for Jubelio are listed with their last error', st.waiting.some((x) => x.id === mixed.id && x.error.code === 'unmapped_item' && x.tries >= 1));
