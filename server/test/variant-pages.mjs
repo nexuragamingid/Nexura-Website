@@ -119,11 +119,12 @@ check('the add-to-cart pop-up confirms the variant that was added', popup !== nu
 check('...and the cart holds it', (await look(desk)).cart.join() === 'reflex:biru');
 
 console.log('A product with every variant sold out');
-await go(desk, '/produk/detail/?id=frostbyte');
+await setStock(['ungu', 'pink', 'hitam'].map((v) => ({ product: 'iceglow', variant: v, qty: 0 })));
+await go(desk, '/produk/detail/?id=iceglow');
 const all = await desk.evaluate(() => ({ buy: [...document.querySelectorAll('[data-pdp-buy] .pdp-actions button')].map((b) => `${b.textContent.trim()}:${b.disabled}`), opts: [...document.querySelectorAll('[data-variant-opts] input')].every((i) => i.disabled) }));
 check('still reads Restock segera, with every variant off', all.buy.join() === 'Restock segera:true' && all.opts, JSON.stringify(all));
 
-await setStock([{ product: 'reflex', variant: 'merah', qty: 20 }, { product: 'reflex', variant: 'hijau', qty: 20 }]);
+await setStock([{ product: 'reflex', variant: 'merah', qty: 20 }, { product: 'reflex', variant: 'hijau', qty: 20 }, ...['ungu', 'pink', 'hitam'].map((v) => ({ product: 'iceglow', variant: v, qty: 20 }))]);
 check('no script errors on any page', errors.length === 0, errors.join(' | '));
 await browser.close();
 console.log(failed ? `\n${failed} FAILED` : '\nall variant page checks passed');
