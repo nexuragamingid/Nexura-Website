@@ -92,7 +92,8 @@
   const colorOf = (p, colorId) => (p.colors || []).find((c) => c.id === colorId) || (p.colors || [])[0] || null;
   const priceOf = (p, colorId) => (colorOf(p, colorId) && colorOf(p, colorId).price) || p.price;
   // The crossed-out price, or 0 when there is no real one above what the buyer pays.
-  const wasOf = (p, colorId) => { const price = priceOf(p, colorId); return p.compareAt && p.compareAt > price ? p.compareAt : 0; };
+  // A choice with its own price may carry its own crossed-out price too (`compareAt` on the colour).
+  const wasOf = (p, colorId) => { const price = priceOf(p, colorId); const c = colorOf(p, colorId); const was = (c && c.price && c.compareAt) || p.compareAt; return was && was > price ? was : 0; };
   const imageOf = (p, colorId) => (colorOf(p, colorId) ? colorOf(p, colorId).image : p.image);
   const variantLabel = (p) => p.variantLabel || 'Warna';
   const soldLabel = (n) => (n >= 1000 ? `${Math.floor(n / 1000)}rb+` : String(n));
@@ -1254,7 +1255,9 @@
     state.inStock = params.get('stok') === 'tersedia';
     state.q = params.get('cari') || '';
 
-    const compare = (a, b) => SORTS[state.sort].cmp(a, b) || byPopular(a, b);
+    // Sold out always after what can be bought, whatever the order picked.
+    const soldOut = (p) => (p.stock === 'out' ? 1 : 0);
+    const compare = (a, b) => soldOut(a) - soldOut(b) || SORTS[state.sort].cmp(a, b) || byPopular(a, b);
     const isDefault = () => state.sort === DEFAULTS.sort && state.inStock === DEFAULTS.inStock
       && state.category === DEFAULTS.category && !state.q.trim();
     const categoryLabel = () => (state.category === 'all' ? 'Semua Produk' : categories[state.category]);
@@ -2841,7 +2844,7 @@
     function sync() {
       const c = colorOf(p, state.color);
       const price = priceOf(p, state.color);
-      const was = p.compareAt && p.compareAt > price ? p.compareAt : 0;
+      const was = wasOf(p, state.color);
       $$('[data-pdp-price]', pdp).forEach((el) => { el.textContent = rupiah(price); });
       $$('[data-pdp-was]', pdp).forEach((el) => {
         el.hidden = !was;

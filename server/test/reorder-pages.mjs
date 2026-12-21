@@ -51,8 +51,8 @@ check('a different quantity is a different purchase: a new order', second !== fi
 sql(`UPDATE orders SET expires_at = ${Date.now() - 6 * 60 * 1000} WHERE id IN ('${first}', '${second}')`); // out of the way
 
 console.log('The last unit');
-sql("UPDATE stock SET qty = 1 WHERE product_id = 'yinyang' AND variant_id = ''");
-await setCart([line('yinyang', null), line('iceglow', 'pink')]);
+sql("UPDATE stock SET qty = 1 WHERE product_id = 'reflex' AND variant_id = 'kuning'");
+await setCart([line('reflex', 'kuning'), line('iceglow', 'pink')]);
 await go('/checkout/');
 await pay();
 const last = await text('[data-pay-id]');
@@ -83,7 +83,7 @@ check('Buat QR Baru on the last unit: checkout is not empty, the held line is sh
 check('...with a short message, and only the available line in the bill', /habis/.test(co.note) && !co.off && Number(co.total) > 0 && Number(co.total) < 64000 + 159000, JSON.stringify(co));
 await page.screenshot({ path: `${OUT}/ulang-1-checkout-stok-ditahan.png`, fullPage: true });
 
-await setCart([line('yinyang', null)]);
+await setCart([line('reflex', 'kuning')]);
 await go('/checkout/');
 co = await page.evaluate(() => ({
   off: document.querySelector('[data-co-submit]').disabled, empty: !document.querySelector('[data-co-empty]').hidden,
@@ -95,7 +95,7 @@ await page.$eval('[data-co-submit]', (b) => { b.disabled = false; b.click(); });
 await wait(1200);
 check('...and it cannot be checked out even so', page.url().includes('/checkout/') && (await orders()).length === before);
 
-await setCart([line('yinyang', null, 2), line('iceglow', 'pink')]);
+await setCart([line('reflex', 'kuning', 2), line('iceglow', 'pink')]);
 await go('/keranjang/');
 let cp = await page.evaluate(() => {
   const rows = [...document.querySelectorAll('.cp-item')];
@@ -117,7 +117,7 @@ check('...its own Hapus takes it out (with the usual undo)', cp.rows === 1 && cp
 
 // Five minutes after the window the unit is back on the shelf.
 sql(`UPDATE orders SET expires_at = ${Date.now() - 6 * 60 * 1000} WHERE id = '${last}'`);
-await setCart([line('yinyang', null)]);
+await setCart([line('reflex', 'kuning')]);
 await go('/checkout/');
 await go('/checkout/'); // the first view hears the fresh stock, the second is drawn with it from the start
 co = await page.evaluate(() => ({ gone: document.querySelectorAll('[data-co-items] .co-item.is-out').length, off: document.querySelector('[data-co-submit]').disabled, note: !document.querySelector('[data-co-gone-note]').hidden }));
@@ -126,7 +126,7 @@ await pay();
 const again = await text('[data-pay-id]');
 check('...as a new order', again !== last && /^NXR-/.test(again), again);
 sql(`UPDATE orders SET expires_at = ${Date.now() - 6 * 60 * 1000} WHERE id = '${again}'`);
-sql("UPDATE stock SET qty = 20 WHERE product_id = 'yinyang' AND variant_id = ''");
+sql("UPDATE stock SET qty = 20 WHERE product_id = 'reflex' AND variant_id = 'kuning'");
 
 check('no script errors on any page', errors.length === 0, errors.join(' | '));
 await browser.close();

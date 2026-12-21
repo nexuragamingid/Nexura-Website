@@ -21,13 +21,14 @@
  * SGD-HITAM-01 (not sold on the website), the pouches (PCB-POUCH, FCN-POUCH, SJP-POUCH) and
  * the stock-holding items SFCB-* and SFCN-*.
  */
+// Products no longer sold (owner's list, 20 Dec 2026: Frostbyte, FrostSpire, FrostNova, YinYang,
+// Hydrogel Privacy and Privacy HD) are off the website and so have no mapping.
 export const SKU_MAP = {
   // Sarung Jempol Vortex
   'vortex/merah': 'SJP-RED-01',
   'vortex/biru': 'SJP-BLUE-02',
   'vortex/ungu': 'SJP-PURPLE-03',        // TO CONFIRM: Jubelio also has SJP-UNGU-03 (a second purple, priced 0)
-  'vortex-bundle/': 'SJP-BUNDLE',        // TO CONFIRM: Jubelio also has SJP-BUNDLE-04 (priced 0, probably a marketplace bundle)
-  'yinyang/': 'SJP-YINYANG-01',
+  'vortex/bundle': 'SJP-BUNDLE',         // the bundle is a choice of Vortex since 20 Dec 2026. TO CONFIRM: Jubelio also has SJP-BUNDLE-04 (priced 0, probably a marketplace bundle)
 
   // Sarung Jempol Reflex
   'reflex/merah': 'SJR-MERAH',
@@ -41,13 +42,6 @@ export const SKU_MAP = {
   'iceglow/ungu': 'FCI-UNGU',
   'iceglow/pink': 'FCI-PINK',
   'iceglow/hitam': 'FCI-HITAM',
-  'frostbyte/ungu': 'FCB-UNGU-01',
-  'frostbyte/putih': 'FCB-PUTIH-02',
-  'frostbyte/hitam': 'FCB-HITAM-03',
-  'frostspire/hitam': 'FCF-HITAM',
-  'frostspire/silver': 'FCF-SILVER',
-  'frostnova/ungu-gelap': 'FCN-UNGU-01', // TO CONFIRM: Jubelio also has FHD-UNGU-001 ("NXC05 + free hydrogel", a second listing)
-  'frostnova/putih': 'FCN-PUTIH-01',     // TO CONFIRM: Jubelio also has FHD-PUTIH-002 (same second listing)
 
   // Hydrogel: each option is its own item, -01 Fullscreen and -02 Case Friendly.
   // TO CONFIRM: which type code is which website product (MTE matte, CLR clear HD, PM privacy
@@ -58,8 +52,4 @@ export const SKU_MAP = {
   'hydrogel-clear/case-friendly': 'HDL-CLR-02',
   'hydrogel-privacy/fullscreen': 'HDL-PM-01',
   'hydrogel-privacy/case-friendly': 'HDL-PM-02',
-  'hydrogel-privacy-hd/fullscreen': 'HDL-PH-01',
-  'hydrogel-privacy-hd/case-friendly': 'HDL-PH-02',
-  'hydrogel-privacy-std/fullscreen': 'HDL-PVC-01',
-  'hydrogel-privacy-std/case-friendly': 'HDL-PVC-02',
 };

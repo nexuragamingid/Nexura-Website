@@ -25,6 +25,9 @@ for (const p of products) {
   const qty = p.stock === 'out' ? 0 : START_QTY;
   for (const v of (p.colors?.length ? p.colors.map((c) => c.id) : [''])) out.push(`INSERT OR IGNORE INTO stock (product_id, variant_id, qty) VALUES (${q(p.id)}, ${q(v)}, ${qty});`);
 }
+// A product taken off data.js stays in the database (old orders point at it) but can no longer
+// be bought: its stock is set to nothing.
+out.push(`UPDATE stock SET qty = 0 WHERE product_id NOT IN (${products.map((p) => q(p.id)).join(', ')})`);
 checkout.couriers.forEach((c, i) => out.push(row('couriers', ['id', 'label', 'price', 'days_min', 'days_max', 'position'], [c.id, c.label, c.price, c.days[0], c.days[1], i])));
 for (const [code, p] of Object.entries(checkout.promos)) out.push(row('promos', ['code', 'label', 'off'], [code.toUpperCase(), p.label, p.off]));
 out.push(row('settings', ['key', 'value'], ['insurance', JSON.stringify(checkout.insurance)]));
