@@ -52,4 +52,7 @@ export const SKU_MAP = {
   'hydrogel-clear/case-friendly': 'HDL-CLR-02',
   'hydrogel-privacy/fullscreen': 'HDL-PM-01',
   'hydrogel-privacy/case-friendly': 'HDL-PM-02',
+
+  // Sweat Guard (added to the website 21 Dec 2026)
+  'sweat-guard/hitam': 'SGD-HITAM-01',
 };
