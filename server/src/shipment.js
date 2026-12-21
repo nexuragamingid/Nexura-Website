@@ -120,7 +120,7 @@ const fail = (code) => Object.assign(new Error(code), { code });
 
 /* Grams per unit, packed, by category. ESTIMATES until the warehouse weighs them: couriers bill
    per kilogram (rounded up), so a whole order of small gear is almost always one kilogram. */
-export const GRAMS = { 'fan-cooler': 400, 'sarung-jempol': 50, hydrogel: 100 };
+export const GRAMS = { 'fan-cooler': 400, 'sarung-jempol': 50, hydrogel: 100, 'sweat-guard': 100 };
 export const gramsOf = (category) => GRAMS[category] || 200;
 
 const norm = (s) => String(s || '').toUpperCase().replace(/\b(KAB|KABUPATEN|KOTA|ADM|KOTA ADM)\b\.?/g, ' ').replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();

@@ -53,6 +53,7 @@ window.NEXURA = {
     'fan-cooler': 'Fan Cooler',
     'sarung-jempol': 'Sarung Jempol',
     'hydrogel': 'Hydrogel',
+    'sweat-guard': 'Sweat Guard',
   },
   // One line under each category's headline on the products page (`all` is Semua Produk).
   categoryLeads: {
@@ -60,6 +61,7 @@ window.NEXURA = {
     'fan-cooler': 'Pendingin HP dengan mode AI dan layar suhu, biar FPS tetap stabil walau main berjam-jam.',
     'sarung-jempol': 'Anti keringat dan ultra sensitif, biar geseran jempol tetap mulus dan aim makin presisi.',
     'hydrogel': 'Pelindung layar anti gores untuk semua tipe HP, tetap responsif buat push rank.',
+    'sweat-guard': 'Bantalan penyerap keringat telapak tangan, biar genggaman tetap kering di match panjang.',
   },
   // The Bandingkan tab lines specs up by label, but listings name the same spec differently
   // ("Daya" / "Power" / "Power maksimal"). Each alias here is shown under the name it points at.
@@ -444,6 +446,45 @@ window.NEXURA = {
         ['Material', 'Silver Fiber + Reflective Fabric'],
         ['Ukuran', 'All size, elastis dan nyaman'],
         ['Kompatibel', 'Semua jenis layar sentuh smartphone'],
+      ],
+    },
+    {
+      // Price from the brand's Tokopedia listing (21 Dec 2026: Rp59.000, crossed out Rp120.000);
+      // copy from the listing's promo images. Rating, ulasan and terjual left out until it has more.
+      id: 'sweat-guard',
+      featured: false,
+      category: 'sweat-guard',
+      name: 'NEXURA Sweat Guard Bantalan Penyerap Keringat Tangan Untuk Gaming, Bahan Premium, Kering Otomatis',
+      short: 'Sweat Guard',
+      price: 59000,
+      compareAt: 120000,
+      stock: 'in',
+      popular: 7,
+      added: '2026-12-15',
+      keywords: 'sweat guard sweat bag bantalan keringat penyerap keringat tangan kering telapak',
+      colors: [
+        { id: 'hitam', label: 'Hitam', swatch: '#111014', image: 'p-sweat-guard' },
+      ],
+      alt: 'Dua bantalan Nexura Sweat Guard hitam dengan logo Nexura',
+      gallery: [
+        { image: 'p-sweat-guard', alt: 'Dua bantalan Nexura Sweat Guard hitam, dengan streamer Ivan Neilsen' },
+        { image: 'g-sweat-guard-fitur', alt: 'Isi Sweat Guard: kain mesh breathable, butiran pengering aktif, dan bahan penyerap keringat' },
+        { image: 'g-sweat-guard-serap', alt: 'Sweat Guard menyerap keringat dengan cepat' },
+        { image: 'g-sweat-guard-tangan', alt: 'Sweat Guard digenggam, pas di telapak tangan' },
+        { image: 'g-sweat-guard-ringkas', alt: 'Sweat Guard di dalam tas, ukurannya ringkas' },
+        { image: 'g-sweat-guard-bahan', alt: 'Close-up kain breathable dan butiran pengering Sweat Guard' },
+      ],
+      description: [
+        'NEXURA Sweat Guard. Telapak kering, main tetap nyaman berjam-jam.',
+        'Bantalan kecil berisi butiran pengering aktif yang menyerap keringat telapak tangan dengan cepat. Genggam sebentar di sela match, tangan kering lagi dan siap push rank.',
+        'Kainnya mesh breathable, jadi panas dan lembap tidak terperangkap. Ukurannya ringkas, gampang dibawa ke mana pun.',
+      ],
+      inBox: ['1 pcs Sweat Guard'],
+      specs: [
+        ['Fungsi', 'Penyerap keringat telapak tangan'],
+        ['Isi', 'Butiran pengering aktif (drying beads)'],
+        ['Material', 'Kain mesh breathable'],
+        ['Ukuran', 'Ringkas, pas di telapak tangan'],
       ],
     },
   ],
