@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS orders (
   shipping      INTEGER NOT NULL,
   insurance     INTEGER NOT NULL,
   discount      INTEGER NOT NULL,
+  ship_off      INTEGER NOT NULL DEFAULT 0, -- part of `shipping` the shop pays for the buyer (FREE_SHIPPING)
   total         INTEGER NOT NULL CHECK (total > 0),
   courier_id    TEXT NOT NULL,
   courier_name  TEXT,                       -- the service's name as sold (live Jubelio Shipment services are not in `couriers`)

@@ -17,3 +17,4 @@ ALTER TABLE orders ADD COLUMN jubelio_flag TEXT;
 ALTER TABLE orders ADD COLUMN jubelio_checked_at INTEGER;
 CREATE INDEX IF NOT EXISTS orders_jubelio ON orders(jubelio_state, jubelio_next_at);
 ALTER TABLE orders ADD COLUMN courier_name TEXT;
+ALTER TABLE orders ADD COLUMN ship_off INTEGER NOT NULL DEFAULT 0;

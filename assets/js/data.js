@@ -506,6 +506,7 @@ window.NEXURA = {
    *   insurance  shipping insurance: a share of the goods total, never below `min`
    *   payments   in the order the page lists them, all shown; the same set as the footer's
    *              Payment Method logos. `logo` is a file in assets/img/pay
+   *   freeShipping  what the shop pays towards shipping, from the server: { tiers: [{ min, max }], items: the ids that count }
    *   promos     code → { label, off } where `off` is Rupiah off the goods total. Codes are
    *              matched ignoring case. Empty: every code is refused
    * TODO: courier prices and estimates are placeholders until the courier contract is signed.
@@ -529,6 +530,7 @@ window.NEXURA = {
       { id: 'shopeepay', label: 'ShopeePay', logo: 'shopeepay.png', w: 159, h: 130 },
     ],
     promos: {},
+    freeShipping: { tiers: [], items: [] },
   },
 
   // Compilation video for "Apa Kata Streamers". Paste the YouTube video ID (the part after v=).

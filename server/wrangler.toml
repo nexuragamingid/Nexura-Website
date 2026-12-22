@@ -27,6 +27,12 @@ crons = ["*/5 * * * *"]
 [vars]
 ENVIRONMENT = "staging"
 DEMO_PAYMENTS = "yes"   # the "Simulasi bayar" button; the Worker also checks the address
+# Shipping the shop pays for: "minimum goods:most it pays, ..." (Rupiah). STAGING ONLY until the owner
+# says yes; an environment without this line pays nothing towards shipping.
+FREE_SHIPPING = "99000:20000, 150000:30000"
+# Only these count towards the minimum ("product" or "product/variant"): the ones whose website price leaves
+# room for it. The rest sell close to cost here, so paying their shipping would lose money.
+FREE_SHIPPING_ITEMS = "iceglow, vortex/merah, vortex/biru, vortex/ungu"
 DUITKU_ENV = "sandbox"  # staging pays through Duitku's sandbox, never the live gateway
 # The Duitku merchant code and API key are secrets, set in the Cloudflare dashboard
 # (DUITKU_MERCHANT_CODE, DUITKU_API_KEY). Without them the QR on the payment page is a placeholder.

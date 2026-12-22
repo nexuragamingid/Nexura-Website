@@ -95,7 +95,7 @@
       setTimeout(() => { copy.textContent = 'Salin alamat'; }, 1800);
     });
     const meta = el('p', { class: 'meta', text: [
-      'Kurir: ' + title(o.courier) + ' (' + rupiah(o.totals.shipping) + ')' + (o.totals.insurance ? ' · Asuransi ' + rupiah(o.totals.insurance) : ''),
+      'Kurir: ' + title(o.courier) + ' (' + rupiah(o.totals.shipping) + (o.totals.shipOff ? ', ditanggung toko ' + rupiah(o.totals.shipOff) : '') + ')' + (o.totals.insurance ? ' · Asuransi ' + rupiah(o.totals.insurance) : ''),
       'Bayar: ' + String(o.pay).toUpperCase() + (o.paid ? ' · lunas ' + when(o.paid) : ''),
       o.promo && 'Promo: ' + o.promo + ' (−' + rupiah(o.totals.discount) + ')',
       o.note && 'Catatan: ' + o.note,

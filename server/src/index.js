@@ -28,6 +28,7 @@ import * as jubelioSync from './jubelio-sync.js';
 import * as mailer from './mail.js';
 import * as tiktok from './tiktok.js';
 import * as shipment from './shipment.js';
+import * as freeShipping from './free-shipping.js';
 
 const SESSION_COOKIE = 'nx_session';
 const GUEST_COOKIE = 'nx_guest';
@@ -595,6 +596,7 @@ async function catalog(ctx) {
     qrisMinutes: shop.cfg.qrisMinutes,
     gateway: duitku.configured(ctx.env),
     ...(shipment.configured(ctx.env) ? { liveShipping: true } : {}),
+    freeShipping: freeShipping.rule(ctx.env),
     ...(demoPayments(ctx) ? { demoPayments: true } : {}),
   });
 }
@@ -638,9 +640,11 @@ function priceOrder(shop, body, env = {}) {
   const { rate, min } = shop.cfg.insurance;
   const insurance = body.insured === true ? Math.max(min, Math.ceil((goods * rate) / 100) * 100) : 0;
   const discount = promo ? Math.min(promo.off, goods) : 0;
+  const shipRule = freeShipping.rule(env);
+  const shipOff = freeShipping.shipOff(shipRule, freeShipping.counted(shipRule, lines, discount), courier.price);
   return {
     lines, courier, promo,
-    totals: { goods, shipping: courier.price, insurance, discount, total: goods + courier.price + insurance - discount },
+    totals: { goods, shipping: courier.price, shipOff, insurance, discount, total: goods + courier.price - shipOff + insurance - discount },
   };
 }
 
@@ -785,10 +789,10 @@ async function createOrder(ctx) {
     // (each line takes its units from every row of its pool: see poolRows)
     ...priced.lines.flatMap((l) => poolRows(ctx.env, l).map(([p, v]) => ctx.db.prepare('UPDATE stock SET qty = qty - ? WHERE product_id = ? AND variant_id = ?').bind(l.qty, p, v))),
     ctx.db.prepare(
-      `INSERT INTO orders (id, holder, status, goods, shipping, insurance, discount, total, courier_id, courier_name, pay_method, promo_code, note,
+      `INSERT INTO orders (id, holder, status, goods, shipping, ship_off, insurance, discount, total, courier_id, courier_name, pay_method, promo_code, note,
                            buyer_email, addr_name, addr_phone, addr_street, addr_city, addr_postal, created_at, expires_at, gateway_ref, qr_string)
-       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, holder, t.goods, t.shipping, t.insurance, t.discount, t.total, priced.courier.id, priced.courier.label, body.pay, priced.promo ? priced.promo.code : null, note,
+       VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, holder, t.goods, t.shipping, t.shipOff, t.insurance, t.discount, t.total, priced.courier.id, priced.courier.label, body.pay, priced.promo ? priced.promo.code : null, note,
       mail, addr.name, addr.phone, addr.street, addr.city, addr.postal, now, now + shop.cfg.qrisMinutes * MIN, pay ? pay.reference : null, pay ? pay.qr : null),
     ...priced.lines.map((l, i) => ctx.db.prepare(
       'INSERT INTO order_items (order_id, line, product_id, variant_id, name, variant, phone_model, qty, unit_price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -817,7 +821,7 @@ async function orderView(db, order) {
     shipped: order.shipped_at, tracking: order.tracking_no,
     ...(status === 'pending' && order.qr_string ? { qr: order.qr_string } : {}),
     pay: order.pay_method, courier: order.courier_id, ...(order.courier_name ? { courierName: order.courier_name } : {}), note: order.note, promo: order.promo_code,
-    totals: { goods: order.goods, shipping: order.shipping, insurance: order.insurance, discount: order.discount, total: order.total },
+    totals: { goods: order.goods, shipping: order.shipping, shipOff: order.ship_off || 0, insurance: order.insurance, discount: order.discount, total: order.total },
     address: { name: order.addr_name, phone: order.addr_phone, street: order.addr_street, city: order.addr_city, postal: order.addr_postal },
     items: results.map((l) => ({ id: l.product_id, variant: l.variant_id, name: l.name, variantLabel: l.variant, phoneModel: l.phone_model, qty: l.qty, price: l.unit_price })),
   };

@@ -3169,6 +3169,10 @@ body.is-overlay-open .marquee__row { animation-play-state: paused; }
 .cart-summary__rows dt { color: var(--mute); }
 .cart-summary__save { color: var(--lilac-300); }
 .cart-summary__later { color: var(--faint); font-size: var(--fs-xs); }
+.ship-say { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: rgb(155 77 255 / .14); color: var(--lilac-300); font-size: var(--fs-sm, 14px); line-height: 1.45; }
+.ship-say[hidden] { display: none; }
+.ship-say--panel { margin: 0 var(--s-4) var(--s-4); }
+@media (min-width: 600px) { .ship-say--panel { display: none; } }
 .cart-summary .pdp-trust { padding-top: var(--s-4); border-top: 1px solid var(--line); }
 
 .cart-pay { display: grid; gap: var(--s-3); }

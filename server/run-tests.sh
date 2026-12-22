@@ -20,7 +20,10 @@ start_server() { # $1: extra lines for .dev.vars
   # Email is off unless a run asks for the outbox (wrangler.toml turns it on for staging).
   local mail='MAIL_OUTBOX="no"'
   case "${1:-}" in *MAIL_OUTBOX*) mail='';; esac
-  printf 'SENSI_PEPPER="%s"\n%s\n%s\n' "$PEPPER" "$mail" "${1:-}" > .dev.vars
+  # Likewise the shop's share of shipping: only the run that tests it turns it on.
+  local ship='FREE_SHIPPING=""'
+  case "${1:-}" in *FREE_SHIPPING*) ship='';; esac
+  printf 'SENSI_PEPPER="%s"\n%s\n%s\n%s\n' "$PEPPER" "$mail" "$ship" "${1:-}" > .dev.vars
   setsid npx wrangler dev --local --port $PORT --inspector-port $((PORT + 1000)) >> out/dev.log 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 40); do curl -s -o /dev/null --noproxy '*' "$BASE/api/me" && return; sleep 1; done
@@ -39,6 +42,14 @@ for f in out/test01-jeje.sql out/shared.sql; do npx wrangler d1 execute nexura-s
 node test/api.test.mjs "$BASE" "$(sed -n 2p out/test01-jeje.csv)" "$(sed -n 3p out/test01-jeje.csv)" NEXURA-SENSI-2026
 # Trips to the database per sign-in and sign-up (the Worker's code against an in-memory database).
 node --no-warnings test/round-trips.test.mjs
+
+# Shipping the shop pays for (src/free-shipping.js), as staging has it.
+node --no-warnings test/free-shipping.test.mjs rules
+start_server 'DEMO_PAYMENTS="yes"
+FREE_SHIPPING="99000:20000, 150000:30000"
+FREE_SHIPPING_ITEMS="iceglow, vortex/merah, vortex/biru, vortex/ungu"'
+npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null
+node --no-warnings test/free-shipping.test.mjs "$BASE"
 
 # The payment gateway, against a stand-in Duitku (test/mock-duitku.mjs) with made-up keys.
 MOCK_PORT=${MOCK_PORT:-8799}; MOCK="http://localhost:$MOCK_PORT"; DCODE="DTEST"; DKEY="kunci-tes-bukan-asli"

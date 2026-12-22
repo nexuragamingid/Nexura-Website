@@ -37,6 +37,7 @@
     }
     if (Array.isArray(c.couriers) && c.couriers.length) N.checkout.couriers = c.couriers;
     N.checkout.liveShipping = c.liveShipping === true;
+    if (c.freeShipping && Array.isArray(c.freeShipping.tiers)) N.checkout.freeShipping = c.freeShipping;
     if (c.insurance) N.checkout.insurance = c.insurance;
     if (c.qrisMinutes) N.checkout.qrisMinutes = c.qrisMinutes;
     if (Array.isArray(c.payments)) N.checkout.payments = N.checkout.payments.filter((m) => c.payments.includes(m.id));
@@ -385,8 +386,32 @@
     if (Array.isArray(res.data.payments)) pay.payments = pay.payments.filter((m) => res.data.payments.includes(m.id));
     // Live courier rates (Jubelio Shipment): the checkout asks for them once it has an address.
     pay.liveShipping = res.data.liveShipping === true;
+    if (res.data.freeShipping && Array.isArray(res.data.freeShipping.tiers)) pay.freeShipping = res.data.freeShipping;
     if (Array.isArray(res.data.products)) { applyStock(res.data); stockListeners.forEach((fn) => fn()); }
   });
+
+  /* Shipping the shop pays for (the server's rule, src/free-shipping.js; the server prices the
+     order again itself). Only some products count towards the minimum. */
+  const shipHelp = {
+    rule: () => window.NEXURA.checkout.freeShipping,
+    counts: (it) => shipHelp.rule().items.some((i) => i === it.id || i === `${it.id}/${it.color}`),
+    amount: (items, promo = 0) => Math.max(0, items.filter(shipHelp.counts).reduce((n, it) => n + priceOf(byId[it.id], it.color) * it.qty, 0) - promo),
+    off: (amount, shipping) => Math.min(shipHelp.rule().tiers.filter((t) => amount >= t.min).reduce((m, t) => Math.max(m, t.max), 0), shipping),
+    // What to say about it, or '' when there is nothing to offer.
+    say(items, promo) {
+      const { tiers, items: ids } = shipHelp.rule();
+      if (!tiers.length || !items.length) return '';
+      const amount = shipHelp.amount(items, promo);
+      const have = tiers.filter((t) => amount >= t.min).pop();
+      const next = tiers.find((t) => amount < t.min);
+      // "IceGlow atau Vortex satuan": a product of which only some variants count is sold singly.
+      const names = [...new Set(ids.map((i) => i.split('/')[0]))].filter((id) => byId[id]).map((id) => byId[id].short + (ids.includes(id) ? '' : ' satuan'));
+      const which = names.join(' atau ');
+      const got = have ? `Ongkir kamu dipotong sampai ${rupiah(have.max)}.` : '';
+      const more = next ? `Tambah ${which} ${rupiah(next.min - amount)} lagi, ongkir dipotong sampai ${rupiah(next.max)}.` : '';
+      return [got, more].filter(Boolean).join(' ');
+    },
+  };
 
   // An order as the server gives it, in the shape the pages draw (photo, variant line and
   // courier name come from data.js; every figure is the server's).
@@ -406,7 +431,7 @@
       }),
       totals: {
         units: o.items.reduce((n, it) => n + it.qty, 0), gross: o.totals.goods, goods: o.totals.goods,
-        ship: o.totals.shipping, ins: o.totals.insurance, promo: o.totals.discount, total: o.totals.total,
+        ship: o.totals.shipping, shipOff: o.totals.shipOff || 0, ins: o.totals.insurance, promo: o.totals.discount, total: o.totals.total,
       },
       courier: o.courierName || (courier ? courier.label : o.courier),
       courierDays: courier ? courier.days : null,
@@ -1678,6 +1703,8 @@
       payBtn.textContent = `Buat Pesanan (${t.units})`;
       payBtn.disabled = t.units === 0;
       payHint.hidden = t.units > 0;
+      const say = shipHelp.say(items.filter(chosen));
+      $$('[data-ship-say]', cartPage).forEach((el) => { el.textContent = say; el.hidden = !say; });
     }
 
     // Re-rendering replaces every control, so focus is put back on the same control of the
@@ -1841,7 +1868,8 @@
       // Rounded up to the next Rp100, the way couriers bill it.
       t.ins = prefs.insured ? Math.max(cfg.insurance.min, Math.ceil(t.goods * cfg.insurance.rate / 100) * 100) : 0;
       t.promo = prefs.promo ? Math.min(cfg.promos[prefs.promo].off, t.goods) : 0;
-      t.total = t.goods + t.ship + t.ins - t.promo;
+      t.shipOff = shipHelp.off(shipHelp.amount(lines(), t.promo), t.ship);
+      t.total = t.goods + t.ship - t.shipOff + t.ins - t.promo;
       return t;
     }
 
@@ -1877,6 +1905,11 @@
       $('[data-co-disc-row]', coPage).hidden = t.gross === t.goods;
       $('[data-co-disc]', coPage).textContent = '-' + rupiah(t.gross - t.goods);
       $('[data-co-ship-fee]', coPage).textContent = rupiah(t.ship);
+      $('[data-co-shipoff-row]', coPage).hidden = !t.shipOff;
+      $('[data-co-shipoff]', coPage).textContent = '-' + rupiah(t.shipOff);
+      const say = shipHelp.say(lines(), t.promo);
+      $('[data-co-ship-say]', coPage).textContent = say;
+      $('[data-co-ship-say]', coPage).hidden = !say;
       $('[data-co-ins-row]', coPage).hidden = !t.ins;
       $('[data-co-ins]', coPage).textContent = rupiah(t.ins);
       $('[data-co-promo-row]', coPage).hidden = !t.promo;

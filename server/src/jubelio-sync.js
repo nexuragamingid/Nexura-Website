@@ -218,7 +218,8 @@ function salesOrder(order, lines, items, location, contactId) {
     is_canceled: false,
     is_paid: true,
     payment_method: String(order.pay_method || '').toUpperCase(),
-    shipping_cost: order.shipping,
+    // what the buyer paid for shipping; the part the shop pays is not theirs
+    shipping_cost: order.shipping - (order.ship_off || 0),
     insurance_cost: order.insurance,
     add_disc: order.discount,
     add_fee: 0,
