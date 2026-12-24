@@ -200,6 +200,20 @@ ${origin}/admin/`,
   });
 }
 
+// Applications the Google Sheet keeps refusing: at most one notice a day, and no applicant data.
+export async function karierStuck(env, origin, count) {
+  if (!configured(env)) return 'off';
+  const to = alertList(env);
+  if (!to.length) return 'off';
+  return deliver(env, {
+    event: `karier_stuck:${new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10)}`, kind: 'karier_stuck', to,
+    subject: `${count} lamaran belum masuk ke Google Sheets`,
+    text: `Ada ${count} lamaran dari ${origin}/karier/ yang belum berhasil masuk ke Google Sheets "Lamaran Nexura".
+
+Datanya aman di database website dan terus dicoba kirim ulang. Yang perlu dicek: apakah Sheet atau Apps Script-nya terhapus, atau izin Google-nya dicabut.`,
+  });
+}
+
 export const passwordReset = (env, { event, to, link }) => deliver(env, {
   event, kind: 'password_reset', to,
   subject: 'Link reset password akun Nexura Gear',
