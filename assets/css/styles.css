@@ -4908,3 +4908,55 @@ a.cmp__media:hover { --cut-line: #584066; }
 .co-trouble, .co-gone-note { margin: 16px 0; padding: 10px 12px; border: 1px solid rgba(255, 107, 107, .5); border-radius: 10px; color: #ffb3b3; font-size: .875rem; line-height: 1.4; }
 .co-order .co-gone-note { margin: 0; } /* the card's own gap spaces it */
 .video.is-playable { cursor: pointer; }
+
+/* ==========================================================================
+   Karier (/karier/): the vacancy beside its application form. Reached by QR code or link only.
+   ========================================================================== */
+.karier { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); align-items: start; }
+@media (min-width: 1024px) { .karier { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: var(--s-6); } }
+/* The contact page pins its form card to the first column; here both cards take their own. */
+.karier > .contact-form-card { grid-column: auto; grid-row: auto; }
+.karier-job { display: grid; gap: var(--s-5); }
+.karier-job__title { margin: 0; font-size: 1.625rem; font-weight: 800; line-height: 1.2; }
+.karier-job__facts { margin: var(--s-2) 0 var(--s-4); font-size: var(--fs-sm); line-height: 1.6; color: var(--mute); }
+.karier-job__head { margin: 0 0 var(--s-3); font-size: 1.125rem; font-weight: 700; }
+.karier-job__list { display: grid; gap: var(--s-2); margin: 0; padding-left: 20px; list-style: disc; font-size: .9375rem; line-height: 1.5; color: var(--text-soft); }
+.karier-job__list strong { color: var(--text); }
+.karier-form-card { scroll-margin-top: 96px; }
+.karier-form { gap: var(--s-5); }
+.karier-form__lead { margin: 0; font-size: .9375rem; line-height: 1.5; color: var(--mute); }
+.karier-form .contact-block__title { margin-bottom: var(--s-1); }
+.karier-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5) var(--s-4); align-items: end; }
+@media (min-width: 600px) { .karier-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+.karier-q { display: block; padding: 0; margin: 0 0 var(--s-2); font-size: .9375rem; font-weight: 600; line-height: 1.45; color: var(--text-soft); }
+.karier-form .pdp-field { display: block; min-inline-size: 0; }
+.karier-form .pdp-field > .pdp-hint { margin: var(--s-2) 0 0; }
+.karier-form .contact-form__area { min-height: 112px; }
+.karier-form .contact-topic span { height: 44px; padding-inline: 20px; }
+.karier-options { display: grid; gap: var(--s-2); }
+.karier-options .contact-topic span { display: flex; height: auto; min-height: 48px; padding: 12px var(--s-4); border-radius: var(--r-sm); line-height: 1.4; }
+.karier-form .is-invalid .contact-topic span, .karier-form .is-invalid .karier-file__box { border-color: var(--err); }
+.karier-form .contact-topic input:checked + span { border-color: transparent; }
+.karier-why { margin-top: var(--s-4); }
+.karier-file { position: relative; display: block; }
+.karier-file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.karier-file__box {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2);
+  min-height: 104px; padding: var(--s-4); text-align: center;
+  border: 1px dashed #8E48C4; border-radius: var(--r-sm); background: var(--ink-950);
+  font-size: var(--fs-sm); line-height: 1.4; color: var(--text-soft); overflow-wrap: anywhere;
+}
+.karier-file__box img { max-width: 100%; max-height: 180px; border-radius: var(--r-sm); }
+.karier-file input:focus-visible + .karier-file__box { outline: 2px solid var(--violet-400); outline-offset: 2px; }
+.karier-style { display: grid; gap: var(--s-5); padding-top: var(--s-5); border-top: 1px solid var(--line-strong); }
+.karier-consent { display: flex; align-items: flex-start; gap: var(--s-3); font-size: var(--fs-sm); line-height: 1.5; color: var(--text-soft); cursor: pointer; }
+.karier-consent input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: #B33AC6; }
+.karier-consent a { color: var(--lilac-300); text-decoration: underline; }
+.karier-form .contact-form__actions { grid-template-columns: minmax(0, 1fr); }
+.karier-form__note { margin: 0; text-align: center; font-size: var(--fs-xs); color: var(--faint); }
+.karier-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.karier-done { display: grid; gap: var(--s-3); padding-block: var(--s-6); text-align: center; }
+.karier-done[hidden], .karier-form[hidden] { display: none; }
+.karier-done h2 { margin: 0; font-size: 1.5rem; font-weight: 800; }
+.karier-done h2:focus { outline: none; }
+.karier-done p { margin: 0 auto; max-width: 42ch; line-height: 1.6; color: var(--mute); }

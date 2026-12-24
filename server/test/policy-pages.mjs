@@ -13,7 +13,7 @@ const POLICIES = [
 const squash = (t) => t.replace(/\s+/g, '');
 const read0 = async (path) => (await fetch(`${BASE}/${path}`)).text();
 // Every page with the site footer (the scan page and the admin page have none).
-const PAGES = ['', 'produk/', 'produk/detail/?id=reflex', 'keranjang/', 'checkout/', 'pembayaran/', 'pembayaran/berhasil/', 'masuk/', 'daftar/', 'akun/', 'faq/', 'hubungi-kami/', ...POLICIES.map(([path]) => path)];
+const PAGES = ['', 'produk/', 'produk/detail/?id=reflex', 'keranjang/', 'checkout/', 'pembayaran/', 'pembayaran/berhasil/', 'masuk/', 'daftar/', 'akun/', 'faq/', 'hubungi-kami/', 'karier/', ...POLICIES.map(([path]) => path)];
 
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--no-proxy-server'] });
 const page = await (await browser.createBrowserContext()).newPage();
