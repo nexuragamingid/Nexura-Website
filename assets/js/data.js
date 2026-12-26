@@ -544,6 +544,7 @@ window.NEXURA = {
     'Jeje Adriel': 'clip-jeje.mp4',
     'Kabuki': 'clip-kabuki.mp4',
     'Alviro': 'clip-alviro.mp4',
+    'Rinee': 'clip-rinee.mp4',
   },
 
   /*
