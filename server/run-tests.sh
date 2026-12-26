@@ -39,6 +39,8 @@ for f in out/test01-jeje.sql out/shared.sql; do npx wrangler d1 execute nexura-s
 node test/api.test.mjs "$BASE" "$(sed -n 2p out/test01-jeje.csv)" "$(sed -n 3p out/test01-jeje.csv)" NEXURA-SENSI-2026
 # Trips to the database per sign-in and sign-up (the Worker's code against an in-memory database).
 node --no-warnings test/round-trips.test.mjs
+# Job applications: checks, the hand-over to the Google Sheet (a stand-in), and deletion.
+node --no-warnings test/karier.test.mjs
 
 # The payment gateway, against a stand-in Duitku (test/mock-duitku.mjs) with made-up keys.
 MOCK_PORT=${MOCK_PORT:-8799}; MOCK="http://localhost:$MOCK_PORT"; DCODE="DTEST"; DKEY="kunci-tes-bukan-asli"
@@ -129,6 +131,7 @@ if [ "${1:-}" = "pages" ]; then
   node test/layout-pages.mjs "$BASE" "$2"
   node test/policy-pages.mjs "$BASE" "$2"
   node test/notfound-pages.mjs "$BASE" "$2"
+  node test/karier-pages.mjs "$BASE" "$2"
   node test/shots.mjs "$BASE" "$2"
   start_server "$GATEWAY_VARS"
   npx wrangler d1 execute nexura-staging --local --command "DELETE FROM rate_events" > /dev/null

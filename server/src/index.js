@@ -23,6 +23,7 @@ import * as jubelio from './jubelio.js';
 import * as jubelioSync from './jubelio-sync.js';
 import * as mailer from './mail.js';
 import * as shipment from './shipment.js';
+import * as karier from './karier.js';
 
 const SESSION_COOKIE = 'nx_session';
 const GUEST_COOKIE = 'nx_guest';
@@ -1297,6 +1298,8 @@ async function jubelioWebhook(ctx) {
 
 /* ------------------------------ routing ------------------------------ */
 
+const jobs = karier.handlers({ json, HttpError, limit, record });
+
 const routes = [
   ['POST', /^\/api\/auth\/signup$/, signUp],
   ['POST', /^\/api\/auth\/login$/, signIn],
@@ -1335,6 +1338,8 @@ const routes = [
   ['GET', /^\/api\/admin\/jubelio\/probe$/, adminJubelioProbe],
   ['GET', /^\/api\/admin\/shipment\/probe$/, adminShipmentProbe],
   ['POST', /^\/api\/jubelio\/webhook$/, jubelioWebhook],
+  ['GET', /^\/api\/karier$/, jobs.status],
+  ['POST', /^\/api\/karier$/, jobs.apply],
 ];
 
 export default {
@@ -1382,6 +1387,7 @@ export default {
       env.DB.prepare('DELETE FROM auth_tokens WHERE expires_at < ?').bind(Date.now() - DAY),
       env.DB.prepare('DELETE FROM mail_outbox WHERE at < ?').bind(Date.now() - 7 * DAY),
     ]);
+    try { await karier.round(env, siteOrigin(env)); } catch (e) { console.error(`karier: ${e && e.name}`); }
     // Last, so that nothing above waits for Jubelio: paid orders are delivered to it, the
     // stock of mapped items follows it, and delivered orders are asked about.
     if (jubelio.configured(env)) await jubelioRound(env);

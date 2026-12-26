@@ -251,3 +251,22 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
   used_at     INTEGER
 );
 CREATE INDEX IF NOT EXISTS auth_tokens_user ON auth_tokens(user_id, kind);
+-- Job applications from /karier/ (src/karier.js), kept here until the Google Sheet has them and
+-- deleted three months after the vacancy closes. `answers` is JSON, and state is 'pending' or 'sent'.
+CREATE TABLE IF NOT EXISTS lamaran (
+  id       TEXT PRIMARY KEY,
+  at       INTEGER NOT NULL,
+  answers  TEXT NOT NULL,
+  state    TEXT NOT NULL DEFAULT 'pending',
+  tries    INTEGER NOT NULL DEFAULT 0,
+  next_at  INTEGER NOT NULL,
+  sent_at  INTEGER,
+  error    TEXT
+);
+CREATE INDEX IF NOT EXISTS lamaran_state ON lamaran(state, next_at);
+-- The applicant's screenshot (base64), only until it has been handed over.
+CREATE TABLE IF NOT EXISTS lamaran_foto (
+  id    TEXT PRIMARY KEY,
+  type  TEXT NOT NULL,
+  data  TEXT NOT NULL
+);
